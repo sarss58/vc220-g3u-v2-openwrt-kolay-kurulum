@@ -1,0 +1,51 @@
+# TP-Link VC220-G3u v2 — Topluluk Tek-Tık OpenWrt 6.18.39 Kurulum Kılavuzu
+
+Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem arasındaki standart Ethernet kablosu üzerinden TP-Link VC220-G3u v2 cihazına OpenWrt 6.18.39 (VDSL2 + Wi-Fi 2.4G/5G + Türkçe LuCI + SQM + USB) kurmak için hazırlanmıştır.
+
+---
+
+## ⚠️ ÇOK ÖNEMLİ: Uyumluluk & Sürüm Uyarısı
+
+Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Cihaz Bilgisi** ekranından **Yazılım Versiyonu** satırını kontrol edin:
+
+- ✅ **Doğrulanmış Uyumlu Sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
+- ⛔ **ENGELLİ (Yüklemeyin!):** **`VC220-G3u-v2.0_260605`** (TR-069 ile güncellenmiş yeni sürüm). Bu sürümün yapısı henüz çözülmediği için kurulum aracı **hem `conf.bin` aşamasında hem canlı modem kontrolünde işlemi otomatik durdurur**.
+- ✅ **Donanım Versiyonu:** `VC220-G3u v2 00000001`
+
+---
+
+## Kurulum Adımları (Windows ve Linux)
+
+1. Bilgisayarınızı modeminizin **LAN portlarından (1, 2 veya 3)** birine Ethernet kablosuyla bağlayın (Wi-Fi yerine kablo önerilir).
+2. Aracı başlatın:
+   - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 kurulu değilse otomatik kurar).
+   - **Linux:** Terminalde `chmod +x baslat.sh && ./baslat.sh` komutunu çalıştırın.
+   - Windows Güvenlik Duvarı sorarsa **"İzin Ver"** deyin (modemin dosyaları bilgisayardan çekebilmesi için `8090` ve `8097` portları kullanılır).
+3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılacaktır.
+4. **Adım 1 (`conf.bin`):** Modem arayüzünden indirdiğiniz `conf.bin` yedeğini seçip **"conf.bin Kontrol Et & Erişim Aç"** butonuna basın. Uyumluysa çıkan **`conf_root_shell.bin`** dosyasını indirip modem arayüzünden **Geri Yükle** ile yükleyin. Modem ~60 saniyede yeniden açılır.
+5. **Adım 2 (Canlı Kontrol):** **"Modeme Bağlan ve Uyumluluğu Kontrol Et"** butonuna basın. Araç sürümü, çekirdeği ve NAND bölüm tablosunu salt okunur denetler.
+6. **Adım 3 (Zorunlu Yedek):** **"Tam Yedeği Bilgisayara Al (~70 MB)"** butonuna basın. Modeminizin `mtd0..mtd6` yedekleri `yedek_<MAC>/` klasörüne alınmadan kurulum açılmaz (~1 dakika).
+7. **Adım 4 (Kurulum):**
+   - **Seçenek A — Çift Sistemli Kurulum (Dual-Boot) *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur, orijinal TP-Link yazılımınız **silinmez**.
+   - **Seçenek B — Klasik Kurulum (Tek Sistem / Ana Bölüm):** Slot 0 (`mtd4+mtd5`) üzerine yazar.
+   - **"🚀 OpenWrt 6.18.39 Kurulumunu Başlat"** butonuna basın. İşlem ~1–2 dakika sürer; yazılan her bayt geri okunup doğrulandıktan sonra modem otomatik yeniden başlar.
+
+---
+
+## İlk Açılış ve Giriş
+
+- Modem ~60–90 saniye içinde OpenWrt ile açılır:
+  - Web arayüzü (Türkçe LuCI): **`http://192.168.1.1`** (kullanıcı: `root`, şifre yok — ilk girişte hemen şifre koyun!)
+  - SSH: `ssh root@192.168.1.1`
+- VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz.
+
+---
+
+## Orijinal TP-Link Yazılımına Geri Dönüş
+
+- **Dual-Boot ile kurduysanız:** OpenWrt SSH üzerinden tek komutla orijinal yazılıma dönebilirsiniz:
+  ```sh
+  en75_chboot factory && reboot
+  ```
+  Tekrar OpenWrt'ye geçmek için stok shell üzerinden veya kurulum aracından `en75_chboot openwrt` kullanabilirsiniz.
+- **Klasik mod ile kurduysanız:** Aracın aldığı `yedek_<MAC>/` içindeki `mtd4.bin + mtd5.bin` yedeklerini araçtaki *Acil Durum / Eski TP-Link Yazılımına Geri Dönüş* bölümünden **"Tam Yedeği Geri Yükle (Klasik Dönüş)"** butonuyla geri yükleyebilirsiniz.

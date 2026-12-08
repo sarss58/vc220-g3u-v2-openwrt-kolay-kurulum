@@ -1,0 +1,11 @@
+# Kişisel yedekler, conf dosyaları, arşivler ve geçici çıktılar ASLA git'e eklenmez
+yedek_*/
+yedek*/
+conf*.bin
+*.zip
+*.tar.gz
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
