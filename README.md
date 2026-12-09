@@ -16,8 +16,13 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD boyut doğrulaması → yazma sonrası SHA256 doğrulama.
 - **Zorunlu tam modem yedeği:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
-- **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, 2.4 GHz / 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB ve ~84 Mbps yazılımsal performans iyileştirmeleri (`econet-eth` `04` yaması + `fq_codel`/BQL + WAN LED ayarı) dahildir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
-- **Geliştirme aşamasında:** Donanımsal PPE (HWNAT) canlı DSL testi, LAN portlarının ayrı ayrı yönetimi (DSA) ve `260605` sürüm desteği.
+- **Temiz OpenWrt 6.18.39 imajı (Kararlı Sürüm):**
+  - **Donanımsal PPE (HWNAT / `TC_SETUP_FT`):** `econet-eth` `ppe_enable=1` + `fw4` VLAN flow offload ilk açılıştan itibaren aktiftir.
+  - **MT7530 4-Port DSA:** `lan1`, `lan2`, `lan3` ve `wan` portlarının tamamı ayrı ayrı yönetilebilir.
+  - **2.4 GHz & 5 GHz Wi-Fi ve LED'ler:** 2.4 GHz (`MT7603E`, fabrika `0x7592` EEPROM desteği) ve 5 GHz (`MT7663` AP firmware) ile 5 GHz / WAN LED'leri düzeltilmiştir.
+  - **Kalıcı `sysupgrade`:** Sonraki OpenWrt güncellemeleri ayarları koruyarak doğrudan LuCI veya SSH üzerinden yapılabilir.
+  - **Diğer:** VDSL2 PTM + PPPoE, Türkçe LuCI, SQM (CAKE), USB ve `fq_codel`/BQL ayarları dahildir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
+- **Geliştirme aşamasında:** TR-069 güncellemeli `260605` sürüm desteği.
 
 ---
 
@@ -39,5 +44,5 @@ Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `92d636c8ce59f9075dbe8eca627fe00d4e2b720884d137e1621dc9ff0a922949` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `20e75ec735991630643dc6c3ad5668a9f8d51b55fe34e4b6eb2987aeedabe783` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c)

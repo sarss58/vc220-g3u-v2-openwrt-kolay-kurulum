@@ -14,6 +14,8 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #define BLK 0x20000UL
@@ -21,6 +23,59 @@
 #define BOOTFLAG_BLK_OFF 0x80000UL
 
 static unsigned long TOTAL, DONE;
+
+static int open_mtd(int idx, int flags, char *used_path, size_t path_sz)
+{
+    char dev[64];
+    snprintf(dev, sizeof(dev), "/dev/mtd%d", idx);
+    int fd = open(dev, flags);
+    if (fd >= 0) {
+        if (used_path)
+            snprintf(used_path, path_sz, "%s", dev);
+        return fd;
+    }
+    if (errno != ENOENT) {
+        if (used_path)
+            snprintf(used_path, path_sz, "%s", dev);
+        return -1;
+    }
+
+    unsigned int maj = 90, min = (unsigned int)(idx * 2);
+    char sysf[64], buf[32];
+    snprintf(sysf, sizeof(sysf), "/sys/class/mtd/mtd%d/dev", idx);
+    FILE *sf = fopen(sysf, "r");
+    if (sf) {
+        if (fgets(buf, sizeof(buf), sf)) {
+            unsigned int a = 0, b = 0;
+            if (sscanf(buf, "%u:%u", &a, &b) == 2) {
+                maj = a;
+                min = b;
+            }
+        }
+        fclose(sf);
+    }
+
+    if (mknod(dev, S_IFCHR | 0600, makedev(maj, min)) == 0) {
+        fd = open(dev, flags);
+        if (fd >= 0) {
+            if (used_path)
+                snprintf(used_path, path_sz, "%s", dev);
+            return fd;
+        }
+    }
+
+    snprintf(dev, sizeof(dev), "/tmp/.kk_mtd%d", idx);
+    unlink(dev);
+    if (mknod(dev, S_IFCHR | 0600, makedev(maj, min)) == 0) {
+        fd = open(dev, flags);
+        if (used_path)
+            snprintf(used_path, path_sz, "%s", dev);
+        return fd;
+    }
+    if (used_path)
+        snprintf(used_path, path_sz, "/dev/mtd%d", idx);
+    return -1;
+}
 
 static int have_cmd(const char *c)
 {
@@ -32,7 +87,7 @@ static int have_cmd(const char *c)
 static void dl_cmd(char *out, size_t n, const char *url)
 {
     if (have_cmd("curl"))
-        snprintf(out, n, "curl -s -f -H \"Expect:\" \"%s\"", url);
+        snprintf(out, n, "curl -s -f --connect-timeout 10 -H \"Expect:\" \"%s\"", url);
     else
         snprintf(out, n, "wget -q -O - \"%s\" 2>/dev/null", url);
 }
@@ -50,8 +105,7 @@ static void hash_cmd(char *out, size_t n, const char *url)
 static int read_bootflag(unsigned char *out_bf)
 {
     char path[64];
-    snprintf(path, sizeof(path), "/dev/mtd%d", BOOTFLAG_MTD_IDX);
-    int fd = open(path, O_RDONLY);
+    int fd = open_mtd(BOOTFLAG_MTD_IDX, O_RDONLY, path, sizeof(path));
     if (fd < 0) {
         perror(path);
         return 1;
@@ -80,8 +134,7 @@ static int set_bootflag(unsigned char target)
     }
 
     char path[64];
-    snprintf(path, sizeof(path), "/dev/mtd%d", BOOTFLAG_MTD_IDX);
-    int fd = open(path, O_RDWR);
+    int fd = open_mtd(BOOTFLAG_MTD_IDX, O_RDWR, path, sizeof(path));
     if (fd < 0) {
         perror(path);
         return 1;
@@ -179,8 +232,7 @@ static int set_bootflag(unsigned char target)
 static int write_part(int idx, FILE *in, unsigned long part, unsigned long skip)
 {
     char path[64];
-    snprintf(path, sizeof(path), "/dev/mtd%d", idx);
-    int fd = open(path, O_RDWR);
+    int fd = open_mtd(idx, O_RDWR, path, sizeof(path));
     if (fd < 0) {
         fprintf(stderr, "HATA %s: %s\n", path, strerror(errno));
         return 1;
@@ -271,11 +323,11 @@ int main(int argc, char **argv)
     }
     if (argc >= 3 && strcmp(argv[1], "--mtdsize") == 0) {
         for (int i = 2; i < argc; i++) {
+            int idx = atoi(argv[i]);
             char path[64];
-            snprintf(path, sizeof(path), "/dev/mtd%s", argv[i]);
-            int fd = open(path, O_RDONLY);
+            int fd = open_mtd(idx, O_RDONLY, path, sizeof(path));
             if (fd < 0) {
-                printf("%s YOK\n", path);
+                printf("/dev/mtd%d YOK\n", idx);
                 continue;
             }
             mtd_info_t mi;
@@ -370,8 +422,7 @@ int main(int argc, char **argv)
     int idx = first;
     while (DONE < TOTAL) {
         char path[64];
-        snprintf(path, sizeof(path), "/dev/mtd%d", idx);
-        int fd = open(path, O_RDONLY);
+        int fd = open_mtd(idx, O_RDONLY, path, sizeof(path));
         if (fd < 0) {
             fprintf(stderr, "HATA %s: %s\n", path, strerror(errno));
             pclose(in);
@@ -410,8 +461,7 @@ int main(int argc, char **argv)
     unsigned char *a = malloc(BLK), *b = malloc(BLK);
     while (rd < TOTAL) {
         char path[64];
-        snprintf(path, sizeof(path), "/dev/mtd%d", idx);
-        int fd = open(path, O_RDONLY);
+        int fd = open_mtd(idx, O_RDONLY, path, sizeof(path));
         if (fd < 0) {
             fprintf(stderr, "HATA %s: %s\n", path, strerror(errno));
             pclose(ref);
@@ -431,7 +481,7 @@ int main(int argc, char **argv)
                 pclose(ref);
                 return 1;
             }
-            fd = open(path, O_RDONLY);
+            fd = open_mtd(idx, O_RDONLY, path, sizeof(path));
             if (fd < 0) {
                 perror("open-rd");
                 pclose(ref);

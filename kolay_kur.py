@@ -549,63 +549,112 @@ class TelnetShell:
                     return acc
         return acc
 
+    def _send_paced(self, data: bytes, chunk_size: int = 8, delay_sec: float = 0.05) -> None:
+        """TP-Link stok telnetd pty RX tamponunun taşmasını önlemek için veriyi küçük parçalarla gönderir."""
+        assert self.sock is not None
+        for i in range(0, len(data), chunk_size):
+            self.sock.sendall(data[i : i + chunk_size])
+            if i + chunk_size < len(data):
+                time.sleep(delay_sec)
+
+    def _probe_unix_shell(self) -> tuple[bool, str]:
+        """Yankıya aldanmadan gerçek BusyBox/Linux shell erişimini doğrular."""
+        assert self.sock is not None
+        self._send_paced(b"echo '__KK_'READY'__'\r\n")
+        chk = self._wait_until(("__kk_ready__", "command not found"), 2.0)
+        return ("__KK_READY__" in chk), chk
+
     def connect(self, creds: list[tuple[str, str]]) -> str:
         last_err = "Giriş yapılamadı"
         for user, pwd in creds:
-            self.close()
-            self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
-            banner = self._wait_until(("login:", "username:", "#", ">"), 4.0)
-            low = banner.lower()
-            if "login:" in low or "username:" in low:
-                self.sock.sendall((user + "\r\n").encode())
-                p_out = self._wait_until(("password:", "#", ">"), 3.0)
-                if "password:" in p_out.lower():
-                    self.sock.sendall((pwd + "\r\n").encode())
-                    after = self._wait_until(("#", "$", ">", "incorrect", "failed", "login:"), 3.5)
-                else:
-                    after = p_out
-            else:
-                after = banner
+            for _attempt in range(2):
+                self.close()
+                try:
+                    self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+                    banner = self._wait_until(("login:", "username:", "#", ">"), 4.0)
+                    low = banner.lower()
+                    if "login:" in low or "username:" in low:
+                        self._send_paced((user + "\r\n").encode())
+                        p_out = self._wait_until(("password:", "#", ">"), 3.0)
+                        if "password:" in p_out.lower():
+                            self._send_paced((pwd + "\r\n").encode())
+                            after = self._wait_until(("#", "$", ">", "incorrect", "failed", "login:", "username:"), 3.5)
+                        else:
+                            after = p_out
+                    else:
+                        after = banner
 
-            alow = after.lower()
-            if "incorrect" in alow or "failed" in alow or "login:" in alow:
-                last_err = f"Kimlik reddedildi ({user})"
-                continue
+                    alow = after.lower()
+                    if "incorrect" in alow or "failed" in alow or "login:" in alow or "username:" in alow:
+                        last_err = f"Kimlik reddedildi ({user})"
+                        break
 
-            # TP-Link CLI ('TP-Link>' veya '>') gelirse 'sh' ile BusyBox kabuğuna geç
-            stripped = after.strip()
-            if stripped.endswith(">") and not stripped.endswith("#"):
-                self.sock.sendall(b"sh\r\n")
-                sh_out = self._wait_until(("#", "$", "busybox"), 2.5)
-                after += sh_out
-
-            # Gerçek Unix shell doğrulaması
-            self.sock.sendall(b"echo __KK_READY__\r\n")
-            chk = self._wait_until(("__kk_ready__",), 2.5)
-            if "__KK_READY__" in chk:
-                return banner + after
-            last_err = "Kabuk istemi (#) doğrulanamadı"
+                    # TP-Link CLI ('TP-Link(conf)#' veya 'TP-Link>') gelirse önce gerçek shell testi yap,
+                    # değilse TP-Link 'shell' komutu (ve gerekirse 'enable' / 'sh') ile BusyBox kabuğuna geç.
+                    ok, probe_out = self._probe_unix_shell()
+                    extra = probe_out
+                    if not ok:
+                        cli_cmds = ("shell", "sh") if "conf" in after.lower() or "#" in after else ("enable", "shell", "sh")
+                        for cmd in cli_cmds:
+                            self._send_paced((cmd + "\r\n").encode())
+                            step_out = self._wait_until(("#", "$", "username:", "login:", "not found"), 2.5)
+                            extra += step_out
+                            if "username:" in step_out.lower() or "login:" in step_out.lower():
+                                break
+                            ok, probe_out = self._probe_unix_shell()
+                            extra += probe_out
+                            if ok:
+                                break
+                    if ok:
+                        self._read_chunk(0.1)
+                        return banner + after + extra
+                    last_err = f"Kabuk istemi (BusyBox sh) doğrulanamadı ({user})"
+                    break
+                except OSError as exc:
+                    last_err = f"Bağlantı kesildi ({exc})"
+                    time.sleep(0.4)
         self.close()
         raise RuntimeError(last_err)
 
     def run(self, cmd: str, wait_sec: float = 4.0) -> str:
         assert self.sock is not None
-        marker = f"__KK_END_{int(time.time() * 1000) % 100000}__"
-        self.sock.sendall(f"{cmd}; echo {marker}\r\n".encode())
+        token = f"{int(time.time() * 1000) % 100000}"
+        s_mark = f"__KK_S_{token}__"
+        e_mark = f"__KK_E_{token}__"
+        # Telnet pty 80 sütun ve tek-satır tampon sınırını aşmamak için ayrı satırlarda + paced gönder
+        self._send_paced(f"echo '__KK_S_'{token}'__'\r\n".encode())
+        self._wait_until((s_mark.lower(),), 1.5)
+        self._send_paced(f"{cmd}\r\n".encode())
+        time.sleep(0.05)
+        self._send_paced(f"echo '__KK_E_'{token}'__'\r\n".encode())
         deadline = time.time() + wait_sec
         acc = ""
         while time.time() < deadline:
             chunk = self._read_chunk(0.4)
             if chunk:
                 acc += chunk
-                if marker in acc:
+                if e_mark in acc:
                     break
-        lines = []
-        for l in acc.splitlines():
-            if marker in l or cmd in l:
+        body = acc.split(s_mark, 1)[1] if s_mark in acc else acc
+        if e_mark in body:
+            body = body.split(e_mark, 1)[0]
+        # Yankıyı (80-sütun satır kırılması dahil) yalnızca cmd başından tüketerek temizle;
+        # böylece __DONE__, __ERR__ gibi çıktılar asla yankı sanılıp silinmez.
+        cleaned = []
+        rest = cmd.strip()
+        for ln in body.replace("\r", "").splitlines():
+            st = ln.strip()
+            if not st or "__KK_S_" in st or "__KK_E_" in st:
                 continue
-            lines.append(l)
-        return "\n".join(lines).strip()
+            st_np = re.sub(r"^(?:~|/[a-zA-Z0-9_/-]*)\s*[#$]\s*", "", st).strip()
+            if not st_np or st_np in ("#", "$"):
+                continue
+            if rest and rest.startswith(st_np):
+                rest = rest[len(st_np):].lstrip()
+                continue
+            rest = ""
+            cleaned.append(ln)
+        return "\n".join(cleaned).strip()
 
     def close(self) -> None:
         if self.sock:
@@ -642,9 +691,15 @@ class AppState:
         self.install_running = False
         self.install_done = False
         self.install_ok = False
+        self.active_job = ""  # "", "backup", "install", "restore", "wait_master", "wait_openwrt"
+        self.job_started_at = 0.0
+        self.wait_msg = ""
+        self.openwrt_ready_url = ""
         self.install_logs: list[str] = []
 
     def add_log(self, msg: str) -> None:
+        if not msg:
+            return
         ts = time.strftime("%H:%M:%S")
         with self.lock:
             self.install_logs.append(f"[{ts}] {msg}")
@@ -655,6 +710,7 @@ class AppState:
         with self.lock:
             imaj_ok = IMAJ_PATH.is_file()
             imaj_size = IMAJ_PATH.stat().st_size if imaj_ok else 0
+            elapsed = round(time.time() - self.job_started_at, 1) if (self.install_running and self.job_started_at) else 0.0
             return {
                 "modem_ip": self.modem_ip,
                 "host_ip": self.host_ip,
@@ -673,6 +729,10 @@ class AppState:
                 "install_running": self.install_running,
                 "install_done": self.install_done,
                 "install_ok": self.install_ok,
+                "active_job": self.active_job,
+                "job_elapsed": elapsed,
+                "wait_msg": self.wait_msg,
+                "openwrt_ready_url": self.openwrt_ready_url,
                 "install_logs": list(self.install_logs),
             }
 
@@ -785,15 +845,23 @@ class DeviceFileHandler(http.server.BaseHTTPRequestHandler):
         elif path == "/scripts/yedek_al.sh":
             script = (
                 "#!/bin/sh\n"
+                "trap '' 1\n"
+                "exec </dev/null >/tmp/kk_wrap.log 2>&1\n"
                 f"PUT_URL=http://{STATE.host_ip}:8097\n"
                 "LOG=/tmp/kk_yedek.log\n"
                 ": > $LOG\n"
                 "rm -f /tmp/kk_yedek.done /tmp/kk_yedek.err\n"
+                "echo \"Yedekleme basladi -> $PUT_URL\" >> $LOG\n"
                 "for i in 0 1 2 3 4 5 6; do\n"
                 "  [ -e /dev/mtd$i ] || { echo HATA_YOK_mtd$i > /tmp/kk_yedek.err; exit 1; }\n"
-                "  echo \"mtd$i gonderiliyor...\" >> $LOG\n"
-                "  cat /dev/mtd$i | curl -s -f -H 'Expect:' -T - $PUT_URL/mtd$i.bin || { echo HATA_CURL_mtd$i > /tmp/kk_yedek.err; exit 1; }\n"
-                "  echo \"mtd$i tamam\" >> $LOG\n"
+                "  echo \"mtd$i aktariliyor...\" >> $LOG\n"
+                "  cat /dev/mtd$i | curl -s -f --connect-timeout 10 -m 240 -H 'Expect:' -T - $PUT_URL/mtd$i.bin\n"
+                "  rc=$?\n"
+                "  if [ $rc -ne 0 ]; then\n"
+                "    echo \"HATA_CURL_mtd${i}_rc=${rc} ($PUT_URL erisilemiyor veya zaman asimi)\" > /tmp/kk_yedek.err\n"
+                "    exit 1\n"
+                "  fi\n"
+                "  echo \"mtd$i tamamlandi\" >> $LOG\n"
                 "done\n"
                 "echo DONE > /tmp/kk_yedek.done\n"
             ).encode()
@@ -802,6 +870,8 @@ class DeviceFileHandler(http.server.BaseHTTPRequestHandler):
             sz = IMAJ_PATH.stat().st_size
             script = (
                 "#!/bin/sh\n"
+                "trap '' 1\n"
+                "exec </dev/null >/tmp/kk_wrap.log 2>&1\n"
                 "LOG=/tmp/kk_kur.log\n"
                 ": > $LOG\n"
                 "rm -f /tmp/kk_kur.done /tmp/kk_kur.err\n"
@@ -817,6 +887,8 @@ class DeviceFileHandler(http.server.BaseHTTPRequestHandler):
             ubi_sz = full_sz - KERNEL_SPLIT_OFF
             script = (
                 "#!/bin/sh\n"
+                "trap '' 1\n"
+                "exec </dev/null >/tmp/kk_wrap.log 2>&1\n"
                 "LOG=/tmp/kk_kur.log\n"
                 ": > $LOG\n"
                 "rm -f /tmp/kk_kur.done /tmp/kk_kur.err\n"
@@ -840,6 +912,8 @@ class DeviceFileHandler(http.server.BaseHTTPRequestHandler):
             total = (bdir / "mtd4.bin").stat().st_size + (bdir / "mtd5.bin").stat().st_size
             script = (
                 "#!/bin/sh\n"
+                "trap '' 1\n"
+                "exec </dev/null >/tmp/kk_wrap.log 2>&1\n"
                 "LOG=/tmp/kk_kur.log\n"
                 ": > $LOG\n"
                 "rm -f /tmp/kk_kur.done /tmp/kk_kur.err\n"
@@ -933,6 +1007,7 @@ def run_live_check() -> dict:
             f"cd /tmp && wget -q -O mtdinfo {base_url}/araclar/mtdinfo && chmod +x mtdinfo && ./mtdinfo",
             6.0,
         )
+        slot0_hex = ts.run("hexdump -C -n 4 /dev/mtd5 2>/dev/null", 3.0)
     finally:
         ts.close()
 
@@ -941,22 +1016,29 @@ def run_live_check() -> dict:
 
     dualboot_ok = "DUALBOOT_OK=1" in mtdinfo_out
     klasik_ok = "KLASIK_OK=1" in mtdinfo_out
+    boot_slot = "SLAVE" if "BOOT_SLOT=SLAVE" in mtdinfo_out else ("MASTER" if "BOOT_SLOT=MASTER" in mtdinfo_out else "UNKNOWN")
+    slot0_valid = ("68 73 71 73" in slot0_hex)
 
     # Sürüm & MTD güvenlik kontrolü
     blocked = ""
     combined_ver = proc_ver + "\n" + sw_hint
-    if "260605" in combined_ver or "2026" in proc_ver:
+    if "Command not found:" in proc_mtd or "Command not found:" in proc_ver:
+        blocked = "ENGELLENDİ: Modemde Linux kabuğuna (sh) geçilemedi — yalnızca TP-Link CLI yanıtı alındı. Adım 1 (conf_root_shell.bin) işlemini tekrar uygulayın."
+    elif "260605" in combined_ver or "2026" in proc_ver:
         blocked = "ENGELLENDİ: Canlı modemde 260605 / 2026 TR-069 sürümü algılandı!"
     elif "2.6.36" not in proc_ver:
         blocked = f"ENGELLENDİ: Beklenmeyen stok çekirdek sürümü ({proc_ver})."
     elif not dualboot_ok:
         blocked = "ENGELLENDİ: /proc/mtd bölüm tablosu beklenen VC220-G3u v2 Dual-Boot düzeniyle eşleşmiyor."
+    elif boot_slot == "SLAVE" and not slot0_valid:
+        blocked = "ENGELLENDİ: Modem 2. Slottan (SLAVE) çalışıyor ve Slot 0 (mtd5) geçerli sistem içermiyor."
 
     # mtd0..6 boyut kontrolü
-    for idx, (pname, psz) in EXPECTED_MTD_SIZES.items():
-        if not re.search(rf'mtd{idx}:\s+{psz:08x}\s+', proc_mtd, re.I):
-            blocked = f"ENGELLENDİ: mtd{idx} ({pname}) boyutu beklenen 0x{psz:x} ile eşleşmiyor!"
-            break
+    if not blocked:
+        for idx, (pname, psz) in EXPECTED_MTD_SIZES.items():
+            if not re.search(rf'mtd{idx}:\s+{psz:08x}\s+', proc_mtd, re.I):
+                blocked = f"ENGELLENDİ: mtd{idx} ({pname}) boyutu beklenen 0x{psz:x} ile eşleşmiyor!"
+                break
 
     with STATE.lock:
         STATE.live_checked = True
@@ -970,6 +1052,8 @@ def run_live_check() -> dict:
             "mtdinfo": mtdinfo_out,
             "dualboot_ok": dualboot_ok,
             "klasik_ok": klasik_ok,
+            "boot_slot": boot_slot,
+            "slot0_valid": slot0_valid,
         }
         # Eğer diskte zaten eksiksiz yedek varsa otomatik doğrula
         STATE.backup_verified = verify_backup_dir(STATE.backup_dir)
@@ -1001,41 +1085,63 @@ def _run_background_job(script_name: str, done_flag: str, err_flag: str, log_fil
     ts = TelnetShell(STATE.modem_ip)
     try:
         ts.connect(build_telnet_creds())
-        ts.run(
-            f"wget -q -O /tmp/{script_name} {base_url}/scripts/{script_name} && chmod +x /tmp/{script_name} && sh /tmp/{script_name} >/tmp/kk_wrap.log 2>&1 &",
-            4.0,
+        ts.run(f"rm -f {done_flag} {err_flag} {log_file} /tmp/kk_wrap.log", 4.0)
+        dl_out = ts.run(
+            f"wget -q -O /tmp/{script_name} {base_url}/scripts/{script_name} && echo __DL_OK__",
+            8.0,
         )
+        if "__DL_OK__" not in dl_out:
+            STATE.add_log(
+                f"HATA: Modem PC'den ({base_url}) {script_name} dosyasını indiremedi! "
+                "Windows Güvenlik Duvarı (8090/8097) veya PC IP ayarını kontrol edin."
+            )
+            return False
+        ts.run(f"chmod +x /tmp/{script_name}", 4.0)
+        ts.run(f"/tmp/{script_name} &", 4.0)
+        time.sleep(1.0)
+        boot_chk = ts.run(f"cat {log_file} /tmp/kk_wrap.log 2>/dev/null", 4.0)
+        boot_lines = [l.strip() for l in boot_chk.splitlines() if l.strip()]
+        for l in boot_lines:
+            STATE.add_log(l)
     finally:
         ts.close()
 
-    # 12 sn Telnet oturum kesilmesine takılmadan 2 sn aralıklarla kısa yoklama yap
-    last_len = 0
-    for _ in range(180):  # max 6 dk
+    # 12 sn Telnet oturum kesilmesine takılmadan 2 sn aralıklarla kısa yoklama yap (max 6 dk duvar saati)
+    last_len = len(boot_lines)
+    empty_polls = 0
+    deadline = time.time() + 360.0
+    while time.time() < deadline:
         time.sleep(2.0)
         ts2 = TelnetShell(STATE.modem_ip)
         try:
             ts2.connect(build_telnet_creds())
-            res = ts2.run(
-                f"cat {log_file} 2>/dev/null; [ -f {done_flag} ] && echo __DONE__; [ -f {err_flag} ] && cat {err_flag} && echo __ERR__",
-                4.0,
-            )
+            log_res = ts2.run(f"cat {log_file} 2>/dev/null", 4.0)
+            flag_res = ts2.run(f"[ -f {done_flag} ] && echo __DONE__; [ -f {err_flag} ] && cat {err_flag} && echo __ERR__", 4.0)
         except Exception:
             continue
         finally:
             ts2.close()
 
-        lines = [l for l in res.splitlines() if l not in ("__DONE__", "__ERR__") and not l.startswith("HATA_")]
+        log_res = log_res.replace("\r", "\n")
+        lines = [l.strip() for l in log_res.splitlines() if l.strip()]
         if len(lines) > last_len:
             for l in lines[last_len:]:
                 STATE.add_log(l)
             last_len = len(lines)
-        if "__ERR__" in res:
-            STATE.add_log("HATA oluştu, işlem durduruldu.")
+        if "__ERR__" in flag_res:
+            for l in flag_res.splitlines():
+                if l.strip() and l.strip() != "__ERR__":
+                    STATE.add_log(l.strip())
+            STATE.add_log("HATA oluştu, işlem durduruldu. Windows Güvenlik Duvarı'nda 8090/8097 portlarına izin verildiğinden emin olun.")
             return False
-        if "__DONE__" in res:
+        if "__DONE__" in flag_res:
             STATE.add_log(f"{title} başarıyla tamamlandı.")
             return True
-    STATE.add_log("Zaman aşımı!")
+        if last_len == 0:
+            empty_polls += 1
+            if empty_polls in (4, 12):
+                STATE.add_log("Modemden henüz ilerleme satırı gelmedi, bağlantı kontrol ediliyor...")
+    STATE.add_log("Zaman aşımı! Modem PC'ye bağlanamıyor olabilir (8090/8097 portları ve PC IP kontrolü).")
     return False
 
 
@@ -1045,7 +1151,12 @@ def start_backup_thread() -> None:
             STATE.install_running = True
             STATE.install_done = False
             STATE.install_ok = False
+            STATE.active_job = "backup"
+            STATE.job_started_at = time.time()
             STATE.backup_progress = {}
+            bdir = STATE.backup_dir
+        if bdir:
+            bdir.mkdir(parents=True, exist_ok=True)
         ok = _run_background_job("yedek_al.sh", "/tmp/kk_yedek.done", "/tmp/kk_yedek.err", "/tmp/kk_yedek.log", "Tam MTD Yedekleme")
         verified = verify_backup_dir(STATE.backup_dir) if ok else False
         with STATE.lock:
@@ -1053,6 +1164,7 @@ def start_backup_thread() -> None:
             STATE.install_running = False
             STATE.install_done = True
             STATE.install_ok = verified
+            STATE.active_job = ""
         if verified:
             STATE.add_log(f"Yedek doğrulandı (7/7 bölüm, squashfs & bootflag sağlam): {STATE.backup_dir}")
         else:
@@ -1061,12 +1173,99 @@ def start_backup_thread() -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
+def wait_for_tcp(host: str, ports: tuple[int, ...], min_wait: float = 18.0, max_wait: float = 130.0) -> int | None:
+    """Modem reboot sonrası kapanıp yeniden açılana kadar bekler; ilk açılan portu döndürür."""
+    time.sleep(min_wait)
+    deadline = time.time() + max(10.0, max_wait - min_wait)
+    while time.time() < deadline:
+        for port in ports:
+            try:
+                with socket.create_connection((host, port), timeout=1.5):
+                    return port
+            except OSError:
+                pass
+        time.sleep(2.5)
+    return None
+
+
+def switch_to_master_slot() -> dict:
+    """BOOT_SLOT=SLAVE iken kurulum öncesi modemi güvenli Slot 0 (MASTER) üzerinden yeniden başlatır ve açılışı otomatik yakalar."""
+    if not STATE.live_ok or not STATE.live_info.get("slot0_valid"):
+        raise RuntimeError("Slot 0 (mtd5) doğrulanmadığı için geçiş yapılamaz.")
+    base_url = f"http://{STATE.host_ip}:8090"
+    ts = TelnetShell(STATE.modem_ip)
+    try:
+        ts.connect(build_telnet_creds())
+        out = ts.run(
+            f"cd /tmp && wget -q -O mtdflash {base_url}/araclar/mtdflash && chmod +x mtdflash && ./mtdflash --set-bootflag 0",
+            8.0,
+        )
+        if "dogrulandi" not in out and "zaten" not in out:
+            raise RuntimeError(f"Bootflag 0 ayarlanamadı: {out}")
+        try:
+            ts.run("reboot", 2.0)
+        except OSError:
+            pass
+    finally:
+        ts.close()
+    with STATE.lock:
+        STATE.live_checked = False
+        STATE.live_ok = False
+        STATE.live_info = {}
+        STATE.install_running = True
+        STATE.active_job = "wait_master"
+        STATE.job_started_at = time.time()
+        STATE.wait_msg = "Modem Slot 0 (MASTER) ile yeniden başlatılıyor (~45-70 sn); açılış otomatik algılanıp tekrar kontrol edilecek..."
+    STATE.add_log("Bootflag '0' (Slot 0 / MASTER) ayarlandı, modem yeniden başlatıldı. Açılış otomatik bekleniyor...")
+
+    def watch_master() -> None:
+        try:
+            port = wait_for_tcp(STATE.modem_ip, (23, 80), min_wait=18.0, max_wait=130.0)
+            if port == 23:
+                time.sleep(2.0)
+                run_live_check()
+                STATE.add_log("Modem Slot 0 (MASTER) açılışı otomatik yakalandı ve doğrulandı.")
+            elif port == 80:
+                # Web açık ama Telnet kapalıysa bir süre daha Telnet bekle, olmazsa bildir
+                p23 = wait_for_tcp(STATE.modem_ip, (23,), min_wait=2.0, max_wait=15.0)
+                if p23 == 23:
+                    run_live_check()
+                    STATE.add_log("Modem Slot 0 (MASTER) açılışı otomatik yakalandı ve doğrulandı.")
+                else:
+                    with STATE.lock:
+                        STATE.live_checked = True
+                        STATE.live_ok = False
+                        STATE.live_blocked_reason = "Modem Slot 0'da açıldı ancak Telnet erişimi kapalı — Adım 1 (conf_root_shell.bin) işlemini bu slotta uygulayın."
+            else:
+                with STATE.lock:
+                    STATE.live_checked = True
+                    STATE.live_ok = False
+                    STATE.live_blocked_reason = "Modem yeniden açılış zaman aşımına uğradı; ışıklar sabitlenince Adım 2 butonuna basın."
+        except Exception as exc:
+            with STATE.lock:
+                STATE.live_checked = True
+                STATE.live_ok = False
+                STATE.live_blocked_reason = f"Otomatik kontrol hatası: {exc}"
+        finally:
+            with STATE.lock:
+                STATE.install_running = False
+                STATE.active_job = ""
+                STATE.wait_msg = ""
+
+    threading.Thread(target=watch_master, daemon=True).start()
+    return STATE.snapshot()
+
+
 def start_install_thread(mode: str) -> None:
     def worker() -> None:
         with STATE.lock:
             STATE.install_running = True
             STATE.install_done = False
             STATE.install_ok = False
+            STATE.active_job = "install"
+            STATE.job_started_at = time.time()
+            STATE.openwrt_ready_url = ""
+            STATE.wait_msg = ""
 
         if not STATE.live_ok or not STATE.backup_verified:
             STATE.add_log("ENGEL: Canlı kontrol ve tam yedek doğrulaması olmadan kurulum yapılamaz!")
@@ -1074,13 +1273,23 @@ def start_install_thread(mode: str) -> None:
                 STATE.install_running = False
                 STATE.install_done = True
                 STATE.install_ok = False
+                STATE.active_job = ""
+            return
+
+        if STATE.live_info.get("boot_slot") == "SLAVE":
+            STATE.add_log("ENGEL: Modem şu an 2. Slottan (SLAVE / mtd8) çalıştığı için kurulum güvenlik gereği durduruldu! Önce Adım 2'den Slot 0 (MASTER) geçişini yapın.")
+            with STATE.lock:
+                STATE.install_running = False
+                STATE.install_done = True
+                STATE.install_ok = False
+                STATE.active_job = ""
             return
 
         script = "kur_dualboot.sh" if mode == "dualboot" else "kur_klasik.sh"
         title = "Dual-Boot OpenWrt Kurulumu (tclinux_2)" if mode == "dualboot" else "Klasik OpenWrt Kurulumu (Slot 0)"
         ok = _run_background_job(script, "/tmp/kk_kur.done", "/tmp/kk_kur.err", "/tmp/kk_kur.log", title)
         if ok:
-            STATE.add_log("Modem yeniden başlatılıyor (reboot)... 60-90 saniye içinde http://192.168.1.1 açılacaktır.")
+            STATE.add_log("Modem OpenWrt ile yeniden başlatılıyor (reboot)... Açılış otomatik bekleniyor (~60-90 sn)...")
             try:
                 ts = TelnetShell(STATE.modem_ip)
                 ts.connect(build_telnet_creds())
@@ -1088,10 +1297,22 @@ def start_install_thread(mode: str) -> None:
                 ts.close()
             except Exception:
                 pass
+            with STATE.lock:
+                STATE.active_job = "wait_openwrt"
+                STATE.wait_msg = "Modem OpenWrt 6.18.39 ile yeniden başlatılıyor (~60-90 sn); açılış otomatik algılanıyor..."
+            port = wait_for_tcp("192.168.1.1", (80, 22), min_wait=22.0, max_wait=140.0)
+            if port is not None:
+                with STATE.lock:
+                    STATE.openwrt_ready_url = "http://192.168.1.1/"
+                STATE.add_log("🎉 OpenWrt 6.18.39 açıldı ve http://192.168.1.1/ hazır!")
+            else:
+                STATE.add_log("Modem yeniden başlatıldı; http://192.168.1.1 adresini tarayıcıda kontrol edebilirsiniz.")
         with STATE.lock:
             STATE.install_running = False
             STATE.install_done = True
             STATE.install_ok = ok
+            STATE.active_job = ""
+            STATE.wait_msg = ""
 
     threading.Thread(target=worker, daemon=True).start()
 
@@ -1102,6 +1323,8 @@ def switch_back_to_stock(mode: str) -> None:
             STATE.install_running = True
             STATE.install_done = False
             STATE.install_ok = False
+            STATE.active_job = "restore"
+            STATE.job_started_at = time.time()
         base_url = f"http://{STATE.host_ip}:8090"
         try:
             if mode == "dualboot_flag":
@@ -1137,6 +1360,7 @@ def switch_back_to_stock(mode: str) -> None:
             with STATE.lock:
                 STATE.install_running = False
                 STATE.install_done = True
+                STATE.active_job = ""
 
     threading.Thread(target=worker, daemon=True).start()
 
@@ -1239,6 +1463,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .pbar-fill{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#22c55e);transition:width .35s ease}
   .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:6px;margin-top:10px}
   .pitem{background:#090f1d;border:1px solid #223047;border-radius:8px;padding:6px 9px;font-size:12px;display:flex;justify-content:space-between;gap:8px}
+  .pitem.active{border-color:rgba(59,130,246,.55);color:#bfdbfe;background:rgba(59,130,246,.1)}
   .pitem.done{border-color:rgba(34,197,94,.4);color:#bbf7d0}
 
   /* Info chips */
@@ -1265,7 +1490,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <div class="hdr">
     <div>
       <h1>TP-Link VC220-G3u v2 — Topluluk OpenWrt 6.18.39 Kurulum Aracı</h1>
-      <p>Kasa açmadan ve lehim yapmadan kurulum • Otomatik sürüm koruması • Zorunlu tam yedek • Windows &amp; Linux</p>
+      <p>Kasa açmadan ve lehim yapmadan kurulum • PPE HWNAT &amp; 4-Port DSA • 2.4G/5G Wi-Fi • Kalıcı sysupgrade • Windows &amp; Linux</p>
     </div>
     <div class="pills">
       <span id="pill_imaj" class="pill warn">İmaj kontrol ediliyor...</span>
@@ -1345,7 +1570,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
     <div class="why"><b>Neden yapıyoruz?</b> Araç bu aşamada modeme bağlanır ama <b>hiçbir değişiklik yapmaz</b>. Cihazın gerçekten uyumlu VC220-G3u v2 olduğunu, hafıza bölümlerinin sağlıklı bulunduğunu ve TR-069 (<code>260605</code>) engeline takılmadığını doğrular.</div>
     <div class="row">
-      <button onclick="checkLive()">Modeme Bağlan ve Uyumluluğu Kontrol Et</button>
+      <button id="btn_live" onclick="checkLive()">Modeme Bağlan ve Uyumluluğu Kontrol Et</button>
     </div>
     <div id="live_res"></div>
   </div>
@@ -1360,6 +1585,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <button id="btn_backup" onclick="startBackup()" disabled>Tam Yedeği Bilgisayara Al (~70 MB)</button>
     </div>
     <div id="backup_res"></div>
+    <details id="backup_log_details" style="display:none">
+      <summary>Yedekleme İlerleme Günlüğü (Canlı Takip)</summary>
+      <pre id="backup_logs">Yedekleme günlüğü bekleniyor...</pre>
+    </details>
   </div>
 
   <div id="card4" class="card">
@@ -1380,6 +1609,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span class="opt-desc">OpenWrt doğrudan ana TP-Link alanının (<code>mtd4+mtd5</code> / <code>UBI</code>) üzerine kurulur. Eski yazılıma dönmek istediğinizde Adım 3'te alınan tam yedek geri yazılır.</span>
     </label>
 
+    <div id="slave_warn"></div>
     <div class="row">
       <button id="btn_install" class="btn-ok" onclick="startInstall()" disabled>🚀 OpenWrt 6.18.39 Kurulumunu Başlat</button>
     </div>
@@ -1409,7 +1639,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <li>Kurulum bitti uyarısından sonra modem kendi kendine yeniden başlar; ışıkların oturması için <b>~90 saniye</b> bekleyin.</li>
       <li>Tarayıcıdan <code>http://192.168.1.1</code> adresini açın. Kullanıcı adı: <b><code>root</code></b>, Şifre: <b>boş bırakıp Enter'a basın</b>. (İlk girişte mutlaka yeni bir yönetici şifresi koyun.)</li>
       <li>İnternet için: <b>Ağ (Network) → Arayüzler (Interfaces) → WAN → Düzenle</b> sayfasından internet sağlayıcınızın verdiği <b>PPPoE kullanıcı adı ve şifresini</b> yazıp Kaydet &amp; Uygula'ya basın.</li>
-      <li>Wi-Fi için: İlk açılışta güvenlik gereği kablosuz ağ kapalı gelebilir. <b>Ağ → Kablosuz (Wireless)</b> menüsünden Wi-Fi adını, şifresini ve ülke kodunu (<b>TR</b>) seçip etkinleştirin.</li>
+      <li>Wi-Fi için: İlk açılışta güvenlik gereği 2.4 GHz (<code>MT7603E</code>) ve 5 GHz (<code>MT7663</code>) radyoları kapalı gelebilir. <b>Ağ → Kablosuz (Wireless)</b> menüsünden Wi-Fi adını, şifresini ve ülke kodunu (<b>TR</b>) seçip her iki bandı da etkinleştirin.</li>
+      <li>Performans &amp; Portlar: Donanımsal PPE (HWNAT) ilk açılıştan itibaren açıktır; arka 4 portun tamamı (<code>lan1</code>, <code>lan2</code>, <code>lan3</code>, <code>wan</code>) DSA ile ayrı ayrı yönetilebilir ve ilerideki güncellemeler doğrudan <code>sysupgrade</code> ile yapılabilir.</li>
     </ol>
   </div>
 </div>
@@ -1417,15 +1648,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <script>
 let initFilled = false;
 let refreshing = false;
-const PART_LABELS = {
-  'mtd0.bin': 'Önyükleyici (Bootloader)',
-  'mtd1.bin': 'Seri No / MAC / Fabrika',
-  'mtd2.bin': 'Sistem Ayarları (romfile)',
-  'mtd3.bin': 'Wi-Fi Kalibrasyon (EEPROM)',
-  'mtd4.bin': 'Stok TP-Link Sistem 1',
-  'mtd5.bin': 'Stok TP-Link Sistem 2',
-  'mtd6.bin': 'Yedek Kullanıcı Alanı'
-};
+let prevConfSig = '';
+let prevLiveSig = '';
+let prevBackupSig = '';
+let prevBannerSig = '';
+let backupLogAutoOpened = false;
+let installLogAutoOpened = false;
+const PART_META = [
+  ['mtd0.bin', 'mtd0 · Önyükleyici (Bootloader)', 0x0020000],
+  ['mtd1.bin', 'mtd1 · Seri No / MAC / Fabrika', 0x0080000],
+  ['mtd2.bin', 'mtd2 · Sistem Ayarları (romfile)', 0x0100000],
+  ['mtd3.bin', 'mtd3 · Wi-Fi Kalibrasyon (EEPROM)', 0x0040000],
+  ['mtd4.bin', 'mtd4 · Stok TP-Link Sistem 1', 0x0200000],
+  ['mtd5.bin', 'mtd5 · Stok TP-Link Sistem 2', 0x2000000],
+  ['mtd6.bin', 'mtd6 · Yedek Kullanıcı Alanı', 0x2200000]
+];
 const TOTAL_BACKUP_BYTES = 73269248;
 
 function esc(v) {
@@ -1487,6 +1724,9 @@ async function uploadConf() {
   }
 }
 async function checkLive() {
+  const btn = document.getElementById('btn_live');
+  if (btn) btn.disabled = true;
+  prevLiveSig = '';
   document.getElementById('live_res').innerHTML = '<div class="alert warn">Modeme bağlanılıyor ve sürüm/hafıza doğrulaması yapılıyor, lütfen bekleyin...</div>';
   try {
     const res = await api('/api/live_check', {method:'POST'});
@@ -1494,9 +1734,30 @@ async function checkLive() {
     await refresh();
   } catch (e) {
     document.getElementById('live_res').innerHTML = `<div class="alert err">Bağlantı hatası: ${esc(e.message)}</div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function switchToMaster() {
+  if (!confirm('Modem Slot 0 (MASTER) açılışına geçirilip yeniden başlatılsın mı? (~60 sn sürer, açılış otomatik algılanacaktır)')) return;
+  const btn = document.getElementById('btn_switch_master');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/switch_master', {method:'POST'});
+    if (res.error) {
+      alert(res.error);
+      if (btn) btn.disabled = false;
+    } else {
+      prevLiveSig = '';
+    }
+    await refresh();
+  } catch (e) {
+    alert('Hata: ' + e.message);
+    if (btn) btn.disabled = false;
   }
 }
 async function startBackup() {
+  backupLogAutoOpened = false;
   try {
     await api('/api/backup', {method:'POST'});
     await refresh();
@@ -1507,6 +1768,7 @@ async function startBackup() {
 async function startInstall() {
   const mode = document.querySelector('input[name="mode"]:checked').value;
   if (!confirm('OpenWrt kurulumu başlatılsın mı? İşlem bitene kadar (~1-2 dakika) modemin elektriğini ve ağ kablosunu kesmeyin.')) return;
+  installLogAutoOpened = false;
   document.getElementById('log_details').open = true;
   try {
     await api('/api/install', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode})});
@@ -1517,6 +1779,7 @@ async function startInstall() {
 }
 async function restoreStock(mode) {
   if (!confirm('Orijinal TP-Link yazılımına geri dönüş başlatılsın mı?')) return;
+  installLogAutoOpened = false;
   document.getElementById('log_details').open = true;
   try {
     await api('/api/restore', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode})});
@@ -1565,28 +1828,51 @@ async function refresh() {
     ? `✅ Hazır İmaj: <b>${(s.imaj_size/1048576).toFixed(2)} MB</b> | Bütünlük (SHA256): <code>${esc(s.imaj_sha256.slice(0,16))}...</code>`
     : '❌ <code>imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin</code> bulunamadı!';
 
-  // Step 1
+  // Step 1 (yalnızca veri değiştiğinde DOM güncelle)
   let step1Blocked = false;
   if (s.conf_info) {
     const c = s.conf_info;
     const cls = c.status === 'verified' ? 'ok' : (c.status === 'caution' ? 'warn' : 'err');
     step1Blocked = (c.status === 'blocked');
-    document.getElementById('conf_res').innerHTML =
-      `<div class="alert ${cls}"><b>${esc(c.reason)}</b><br><span class="small">Donanım: ${esc(c.hw)} • Yazılım Sürümü: ${esc(c.sw)}</span></div>`;
+    const confSig = JSON.stringify([c, s.has_patched_conf]);
+    if (confSig !== prevConfSig) {
+      prevConfSig = confSig;
+      document.getElementById('conf_res').innerHTML =
+        `<div class="alert ${cls}"><b>${esc(c.reason)}</b><br><span class="small">Donanım: ${esc(c.hw)} • Yazılım Sürümü: ${esc(c.sw)}</span></div>`;
+    }
     document.getElementById('dl_conf').style.display = s.has_patched_conf ? 'inline-flex' : 'none';
     document.getElementById('conf_hint').style.display = s.has_patched_conf ? 'block' : 'none';
   }
 
-  // Step 2
-  if (s.live_checked) {
-    if (s.live_ok) {
+  // Step 2 (<details> kapanmaması için yalnızca içerik değişince DOM güncelle)
+  const waitingMaster = s.install_running && s.active_job === 'wait_master';
+  const isSlave = s.live_ok && s.live_info && s.live_info.boot_slot === 'SLAVE';
+  const liveSig = JSON.stringify([waitingMaster, waitingMaster ? Math.floor(s.job_elapsed || 0) : 0, s.live_checked, s.live_ok, s.live_blocked_reason, s.live_info]);
+  if ((s.live_checked || waitingMaster) && liveSig !== prevLiveSig) {
+    prevLiveSig = liveSig;
+    if (waitingMaster) {
+      const elTxt = s.job_elapsed ? ` (Geçen süre: ${Math.round(s.job_elapsed)} sn)` : '';
+      document.getElementById('live_res').innerHTML =
+        `<div class="alert info">⏳ <b>${esc(s.wait_msg || 'Modem Slot 0 (MASTER) ile yeniden başlatılıyor...')}</b>${elTxt}<br><span class="small">Modem açıldığı anda otomatik olarak bağlanıp doğrulama yenilenecektir; hiçbir yere basmanıza gerek yoktur.</span></div>`;
+    } else if (s.live_ok) {
+      const slotTxt = s.live_info.boot_slot === 'SLAVE'
+        ? '⚠️ 2. Slot (SLAVE)'
+        : (s.live_info.boot_slot === 'MASTER' ? '✅ 1. Slot (MASTER)' : 'Bilinmiyor');
+      const slaveAlert = isSlave
+        ? `<div class="alert warn" style="margin-top:10px">
+            <b>⚠️ Önemli — Modem 2. Slottan (SLAVE / mtd8) Çalışıyor:</b> Kurulum sırasında aktif kök dosya sisteminin silinmemesi için OpenWrt yazmadan önce modemi 1. Slota (<b>MASTER / mtd4+mtd5</b>) geçirmeniz gerekir. Yedek alabilirsiniz; kurulum öncesi aşağıdaki butona basıp ~60 sn bekledikten sonra tekrar kontrol edin.<br>
+            <div class="row" style="margin-bottom:0"><button id="btn_switch_master" class="btn-warn" onclick="switchToMaster()">🔄 Slot 0 (MASTER) Geçişi Yap &amp; Yeniden Başlat</button></div>
+          </div>`
+        : '';
       document.getElementById('live_res').innerHTML =
         `<div class="alert ok">
-          <b>✅ Canlı doğrulama başarılı!</b> Modem uyumlu ve kurulum için hazır.
+          <b>✅ Canlı doğrulama başarılı!</b> Modem uyumlu ve yedekleme için hazır.
           <div class="chips">
             <span class="chip"><b>MAC:</b> ${esc(s.live_info.mac)}</span>
             <span class="chip"><b>Dual-Boot (Çift Sistem):</b> ${s.live_info.dualboot_ok ? '✅ Destekliyor' : '⚠️ Yok (Klasik önerilir)'}</span>
+            <span class="chip"><b>Aktif Slot:</b> ${slotTxt}</span>
           </div>
+          ${slaveAlert}
           <details style="margin-top:10px">
             <summary>Teknik Bellek Tablosunu Göster (İleri Düzey)</summary>
             <pre>${esc(s.live_info.mtdinfo)}</pre>
@@ -1606,47 +1892,104 @@ async function refresh() {
 
   // Buttons enable/disable
   const busy = s.install_running;
+  const backupRunning = busy && s.active_job === 'backup';
+  const waitOpenWrt = busy && s.active_job === 'wait_openwrt';
+  const installRunning = busy && (s.active_job === 'install' || s.active_job === 'restore');
+  const btnLive = document.getElementById('btn_live');
+  if (btnLive) btnLive.disabled = busy;
   document.getElementById('btn_backup').disabled = !s.live_ok || busy;
-  document.getElementById('btn_install').disabled = !(s.live_ok && s.backup_verified && s.imaj_ok) || busy;
+  document.getElementById('btn_install').disabled = !(s.live_ok && s.backup_verified && s.imaj_ok && !isSlave) || busy;
   document.getElementById('btn_restore_db').disabled = !s.live_ok || busy;
   document.getElementById('btn_restore_kl').disabled = !(s.live_ok && s.backup_verified) || busy;
+  document.getElementById('slave_warn').innerHTML = isSlave
+    ? `<div class="alert warn"><b>🔒 Güvenlik Kilidi:</b> Modem şu an 2. Slottan (SLAVE / <code>mtd8</code>) çalıştığı için kurulum butonu kilitlidir. Yukarıdaki <b>Adım 2</b> içinden <b>"Slot 0 (MASTER) Geçişi Yap"</b> butonuna basın (~60 sn), ardından Adım 2 kontrolünü tekrar çalıştırın.</div>`
+    : '';
 
-  // Step 3 Backup progress bar
-  const entries = Object.entries(s.backup_progress || {});
-  const doneBytes = entries.reduce((acc, [, v]) => acc + (Number(v) || 0), 0);
+  // Step 3 Canlı Yedek İlerleme Takibi
+  const prog = s.backup_progress || {};
+  const doneBytes = PART_META.reduce((acc, [k]) => acc + (Number(prog[k]) || 0), 0);
   const pct = s.backup_verified ? 100 : Math.min(99, Math.round((doneBytes / TOTAL_BACKUP_BYTES) * 100));
-  let btxt = s.backup_verified
-    ? `<div class="alert ok">✅ Tam modem yedeği doğrulandı ve güvenle kaydedildi: <code>${esc(s.backup_dir)}</code></div>`
-    : (entries.length
-        ? `<div class="alert info">⏳ Yedekleme sürüyor (${pct}% • ${(doneBytes/1048576).toFixed(2)} / 69.88 MB)...</div>`
-        : `<div class="alert warn">Henüz yedek alınmadı. Adım 2 tamamlandıktan sonra yukarıdaki butona basın.</div>`);
-  if (entries.length || s.backup_verified) {
-    const items = entries.map(([k, v]) => {
-      const label = PART_LABELS[k] || k;
-      return `<div class="pitem ${s.backup_verified ? 'done' : ''}"><span>${esc(label)}</span><b>${(v/1048576).toFixed(2)} MB</b></div>`;
-    }).join('');
-    btxt += `<div class="pwrap">
-      <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px">
-        <span>Yedek İlerlemesi</span><b>%${pct} (${(doneBytes/1048576).toFixed(2)} MB)</b>
-      </div>
-      <div class="pbar-bg"><div class="pbar-fill" style="width:${pct}%"></div></div>
-      ${items ? `<div class="pgrid">${items}</div>` : ''}
-    </div>`;
+  const backupFailed = !busy && !s.backup_verified && s.install_done && !s.install_ok && (s.install_logs || []).some(l => l.includes('Yedekleme') || l.includes('HATA'));
+  const backupSig = JSON.stringify([s.backup_verified, backupRunning, backupFailed, prog, s.backup_dir, Math.floor(s.job_elapsed || 0)]);
+  if (backupSig !== prevBackupSig) {
+    prevBackupSig = backupSig;
+    let btxt = '';
+    if (s.backup_verified) {
+      btxt = `<div class="alert ok">✅ Tam modem yedeği doğrulandı ve güvenle kaydedildi: <code>${esc(s.backup_dir)}</code></div>`;
+    } else if (backupRunning) {
+      const elTxt = s.job_elapsed ? ` • Geçen süre: ${Math.round(s.job_elapsed)} sn` : '';
+      btxt = `<div class="alert info">⏳ Yedekleme sürüyor (${pct}% • ${(doneBytes/1048576).toFixed(2)} / 69.88 MB${elTxt})... Lütfen modemin elektriğini kesmeyin.</div>`;
+    } else if (backupFailed) {
+      btxt = `<div class="alert err">⚠️ Yedekleme tamamlanamadı. Aşağıdaki <b>Yedekleme İlerleme Günlüğü</b> kutusunu inceleyip (özellikle 8090/8097 güvenlik duvarı veya PC IP ayarını) tekrar deneyin.</div>`;
+    } else {
+      btxt = `<div class="alert warn">Henüz yedek alınmadı. Adım 2 tamamlandıktan sonra yukarıdaki butona basın.</div>`;
+    }
+    if (backupRunning || s.backup_verified || Object.keys(prog).length > 0) {
+      const items = PART_META.map(([k, label, expected]) => {
+        const cur = s.backup_verified ? expected : (Number(prog[k]) || 0);
+        const isDone = cur >= expected;
+        const isActive = !isDone && cur > 0;
+        const cls = isDone ? 'done' : (isActive ? 'active' : '');
+        const st = isDone
+          ? `${(cur/1048576).toFixed(2)} MB ✓`
+          : (isActive ? `${(cur/1048576).toFixed(2)} / ${(expected/1048576).toFixed(2)} MB` : `Bekliyor (${(expected/1048576).toFixed(2)} MB)`);
+        return `<div class="pitem ${cls}"><span>${esc(label)}</span><b>${st}</b></div>`;
+      }).join('');
+      btxt += `<div class="pwrap">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px">
+          <span>Yedek İlerlemesi (7 Bölüm)</span><b>%${pct} (${(doneBytes/1048576).toFixed(2)} / 69.88 MB)</b>
+        </div>
+        <div class="pbar-bg"><div class="pbar-fill" style="width:${pct}%"></div></div>
+        <div class="pgrid">${items}</div>
+      </div>`;
+    }
+    document.getElementById('backup_res').innerHTML = btxt;
   }
-  document.getElementById('backup_res').innerHTML = btxt;
 
-  // Step 4 banner & logs
-  const ib = document.getElementById('install_banner');
-  if (busy) {
-    ib.innerHTML = '<div class="alert warn">⏳ İşlem sürüyor... Lütfen modemin elektriğini kesmeyin ve tarayıcıyı kapatmayın.</div>';
-    document.getElementById('log_details').open = true;
-  } else if (s.install_done) {
-    ib.innerHTML = s.install_ok
-      ? '<div class="alert ok">🎉 İşlem başarıyla tamamlandı! Modem yeniden başlıyor (~90 sn). Aşağıdaki <b>Kurulum Sonrası Rehberi</b> uygulayabilirsiniz.</div>'
-      : '<div class="alert err">⚠️ İşlem hata ile durdu. Ayrıntı için aşağıdaki Teknik Kurulum Günlüğü bölümünü inceleyin.</div>';
-    if (!s.install_ok) document.getElementById('log_details').open = true;
+  const bLogDet = document.getElementById('backup_log_details');
+  const bLogPre = document.getElementById('backup_logs');
+  const hasBackupLogs = backupRunning || backupFailed || s.backup_verified || (s.install_logs && s.install_logs.length > 0);
+  if (hasBackupLogs) {
+    bLogDet.style.display = 'block';
+    if (backupRunning && !backupLogAutoOpened) {
+      bLogDet.open = true;
+      backupLogAutoOpened = true;
+    }
+    bLogPre.textContent = (s.install_logs && s.install_logs.length) ? s.install_logs.join('\n') : 'Yedekleme başlatılıyor...';
+    bLogPre.scrollTop = bLogPre.scrollHeight;
   } else {
-    ib.innerHTML = '';
+    bLogDet.style.display = 'none';
+  }
+
+  // Step 4 banner & logs (yalnızca kurulum/geri dönüş/openwrt açılış işlemlerinde)
+  const ib = document.getElementById('install_banner');
+  const finishedInstall = !busy && s.backup_verified && s.install_done && s.active_job === '' && (s.install_logs || []).some(l => l.includes('Kurulum') || l.includes('Geri Yükleme') || l.includes('Boot flag'));
+  const bannerKey = waitOpenWrt
+    ? `wait_ow:${Math.floor(s.job_elapsed || 0)}`
+    : (installRunning ? 'run' : (finishedInstall ? (s.install_ok ? `ok:${s.openwrt_ready_url || ''}` : 'err') : 'idle'));
+  const bannerState = waitOpenWrt ? 'wait_ow' : (installRunning ? 'run' : (finishedInstall ? (s.install_ok ? 'ok' : 'err') : 'idle'));
+  if (bannerKey !== prevBannerSig) {
+    prevBannerSig = bannerKey;
+    if (bannerState === 'run') {
+      ib.innerHTML = '<div class="alert warn">⏳ Kurulum / Geri yükleme sürüyor... Lütfen modemin elektriğini kesmeyin ve tarayıcıyı kapatmayın.</div>';
+      if (!installLogAutoOpened) {
+        document.getElementById('log_details').open = true;
+        installLogAutoOpened = true;
+      }
+    } else if (bannerState === 'wait_ow') {
+      const elTxt = s.job_elapsed ? ` (Geçen süre: ${Math.round(s.job_elapsed)} sn)` : '';
+      ib.innerHTML = `<div class="alert info">⏳ <b>${esc(s.wait_msg || 'Modem OpenWrt ile yeniden başlatılıyor...')}</b>${elTxt}<br><span class="small"><code>http://192.168.1.1</code> açıldığı anda otomatik olarak yakalanacaktır.</span></div>`;
+    } else if (bannerState === 'ok') {
+      const openBtn = s.openwrt_ready_url
+        ? `<div class="row" style="margin-bottom:0"><a class="btn btn-ok" href="${esc(s.openwrt_ready_url)}" target="_blank" rel="noopener">🌐 OpenWrt Arayüzünü Aç (192.168.1.1)</a></div>`
+        : '';
+      ib.innerHTML = `<div class="alert ok">🎉 ${s.openwrt_ready_url ? '<b>OpenWrt 6.18.39 açıldı ve hazır!</b>' : 'İşlem başarıyla tamamlandı! Modem yeniden başlıyor (~90 sn).'} Aşağıdaki <b>Kurulum Sonrası Rehberi</b> uygulayabilirsiniz.${openBtn}</div>`;
+    } else if (bannerState === 'err') {
+      ib.innerHTML = '<div class="alert err">⚠️ İşlem hata ile durdu. Ayrıntı için aşağıdaki Teknik Kurulum Günlüğü bölümünü inceleyin.</div>';
+      document.getElementById('log_details').open = true;
+    } else {
+      ib.innerHTML = '';
+    }
   }
 
   if (s.install_logs.length) {
@@ -1659,7 +2002,7 @@ async function refresh() {
   const step1Done = !!s.has_patched_conf || s.live_ok;
   const step2Done = !!s.live_ok;
   const step3Done = !!s.backup_verified;
-  const step4Done = !!(s.install_done && s.install_ok);
+  const step4Done = !!(bannerState === 'ok');
 
   setStepState('st1', step1Blocked ? 'blocked' : (step1Done ? 'done' : 'active'));
   setStepState('st2', (s.live_checked && !s.live_ok) ? 'blocked' : (step2Done ? 'done' : (step1Done ? 'active' : '')));
@@ -1789,6 +2132,12 @@ class WebUiHandler(http.server.BaseHTTPRequestHandler):
                 self._json(snap)
             except Exception as exc:
                 self._json({"error": f"Telnet/Bağlantı hatası: {exc}"}, 500)
+        elif path == "/api/switch_master":
+            try:
+                snap = switch_to_master_slot()
+                self._json(snap)
+            except Exception as exc:
+                self._json({"error": f"Slot 0 geçiş hatası: {exc}"}, 500)
         elif path == "/api/backup":
             start_backup_thread()
             self._json({"ok": True})

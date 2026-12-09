@@ -1,6 +1,6 @@
 # TP-Link VC220-G3u v2 — Topluluk Tek-Tık OpenWrt 6.18.39 Kurulum Kılavuzu
 
-Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem arasındaki standart Ethernet kablosu üzerinden TP-Link VC220-G3u v2 cihazına OpenWrt 6.18.39 (VDSL2 + Wi-Fi 2.4G/5G + Türkçe LuCI + SQM + USB) kurmak için hazırlanmıştır.
+Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem arasındaki standart Ethernet kablosu üzerinden TP-Link VC220-G3u v2 cihazına OpenWrt 6.18.39 (VDSL2 + Donanımsal PPE HWNAT + 4-Port DSA + Wi-Fi 2.4G/5G + Türkçe LuCI + SQM + USB + kalıcı `sysupgrade`) kurmak için hazırlanmıştır.
 
 ---
 
@@ -38,6 +38,9 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
   - Web arayüzü (Türkçe LuCI): **`http://192.168.1.1`** (kullanıcı: `root`, şifre yok — ilk girişte hemen şifre koyun!)
   - SSH: `ssh root@192.168.1.1`
 - VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz.
+- **Kablosuz Ağ (Wi-Fi):** İlk açılışta güvenlik gereği 2.4 GHz (`MT7603E`) ve 5 GHz (`MT7663`) Wi-Fi kapalı gelebilir; **Ağ → Kablosuz** menüsünden ülke kodunu (`TR`), ağ adını ve şifresini belirleyerek etkinleştirebilirsiniz (2.4G / 5G ve WAN LED'leri aktiftir).
+- **Portlar & Donanım Hızlandırma:** Donanımsal PPE (HWNAT) ve `fw4` flow offload ilk açılıştan itibaren etkindir. MT7530 4-port DSA sayesinde arka `lan1`, `lan2`, `lan3` ve `wan` portları birbirinden bağımsız olarak yönetilebilir.
+- **Gelecek Güncellemeler (`sysupgrade`):** İleride yeni OpenWrt sürümlerine geçmek için LuCI (**Sistem → Yedekle / Yazılım Güncelle**) veya SSH üzerinden standart `sysupgrade` imajı yükleyebilirsiniz.
 
 ---
 
