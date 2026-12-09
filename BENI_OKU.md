@@ -21,14 +21,15 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
    - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 kurulu değilse otomatik kurar).
    - **Linux:** Terminalde `chmod +x baslat.sh && ./baslat.sh` komutunu çalıştırın.
    - Windows Güvenlik Duvarı sorarsa **"İzin Ver"** deyin (modemin dosyaları bilgisayardan çekebilmesi için `8090` ve `8097` portları kullanılır).
-3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılacaktır.
+3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılacaktır. *(Modeminizin stok IP adresi `192.168.1.1` dışında ise üstteki **Gelişmiş Ağ ve Bağlantı Ayarları** bölümünden **Modem IP**'yi yazıp PC IP kutusunu boş bırakarak **Ayarları Kaydet**'e basın.)*
 4. **Adım 1 (`conf.bin`):** Modem arayüzünden indirdiğiniz `conf.bin` yedeğini seçip **"conf.bin Kontrol Et & Erişim Aç"** butonuna basın. Uyumluysa çıkan **`conf_root_shell.bin`** dosyasını indirip modem arayüzünden **Geri Yükle** ile yükleyin. Modem ~60 saniyede yeniden açılır.
 5. **Adım 2 (Canlı Kontrol):** **"Modeme Bağlan ve Uyumluluğu Kontrol Et"** butonuna basın. Araç sürümü, çekirdeği ve NAND bölüm tablosunu salt okunur denetler.
-6. **Adım 3 (Zorunlu Yedek):** **"Tam Yedeği Bilgisayara Al (~70 MB)"** butonuna basın. Modeminizin `mtd0..mtd6` yedekleri `yedek_<MAC>/` klasörüne alınmadan kurulum açılmaz (~1 dakika).
+   - Modem 2. slottan (`BOOT_SLOT=SLAVE`) çalışıyorsa araç güvenlik gereği Adım 4'ü kilitler ve **"🔄 Slot 0 (MASTER) Geçişi Yap & Yeniden Başlat"** butonu sunar; yeniden açılış otomatik yakalanır *(Slot 0'da Telnet kapalıysa Adım 1'i tekrarlayın)*.
+6. **Adım 3 (Zorunlu Yedek):** **"Tam Yedeği Bilgisayara Al (~70 MB)"** butonuna basın. Modeminizin `mtd0..mtd6` yedekleri `yedek_<MAC>/` klasörüne alınmadan kurulum açılmaz (~1 dakika); aktarım ilerlemesi ve günlüğü Adım 3 içinde canlı izlenebilir.
 7. **Adım 4 (Kurulum):**
    - **Seçenek A — Çift Sistemli Kurulum (Dual-Boot) *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur, orijinal TP-Link yazılımınız **silinmez**.
    - **Seçenek B — Klasik Kurulum (Tek Sistem / Ana Bölüm):** Slot 0 (`mtd4+mtd5`) üzerine yazar.
-   - **"🚀 OpenWrt 6.18.39 Kurulumunu Başlat"** butonuna basın. İşlem ~1–2 dakika sürer; yazılan her bayt geri okunup doğrulandıktan sonra modem otomatik yeniden başlar.
+   - **"🚀 OpenWrt 6.18.39 Kurulumunu Başlat"** butonuna basın. İşlem ~1–2 dakika sürer; yazılan her bayt geri okunup doğrulandıktan sonra modem otomatik yeniden başlar ve araç `192.168.1.1` açılışını otomatik yakalar.
 
 ---
 
@@ -52,3 +53,17 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
   ```
   Tekrar OpenWrt'ye geçmek için stok shell üzerinden veya kurulum aracından `en75_chboot openwrt` kullanabilirsiniz.
 - **Klasik mod ile kurduysanız:** Aracın aldığı `yedek_<MAC>/` içindeki `mtd4.bin + mtd5.bin` yedeklerini araçtaki *Acil Durum / Eski TP-Link Yazılımına Geri Dönüş* bölümünden **"Tam Yedeği Geri Yükle (Klasik Dönüş)"** butonuyla geri yükleyebilirsiniz.
+
+---
+
+## Ekran Görüntüleri
+
+### Adım 2 & 3 — Canlı Doğrulama ve 7 Bölümlü Zorunlu Yedekleme
+![Canlı doğrulama ve yedekleme](gorseller/adim2-3-yedekleme.png)
+
+### Adım 4 — Dual-Boot Kurulumu ve Otomatik Açılış Yakalama
+![Kurulum tamamlandı](gorseller/adim4-kurulum-tamam.png)
+
+### OpenWrt İlk Giriş (`root`, Şifresiz) ve Durum Ekranı (4-Port DSA)
+![OpenWrt ilk giriş](gorseller/openwrt-ilk-giris.png)
+![OpenWrt durum ve DSA portları](gorseller/openwrt-durum-dsa.png)

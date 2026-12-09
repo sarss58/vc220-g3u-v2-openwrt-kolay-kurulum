@@ -13,8 +13,8 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## Özellikler
 
 - **Sıfır dış bağımlılık:** Tek dosyada Python 3 standart kütüphanesi ([kolay_kur.py](kolay_kur.py)) — Windows & Linux uyumlu, anlaşılır Türkçe web arayüzü (`http://127.0.0.1:8080`).
-- **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD boyut doğrulaması → yazma sonrası SHA256 doğrulama.
-- **Zorunlu tam modem yedeği:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz.
+- **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD/`BOOT_SLOT` doğrulaması *(2. slottan açılmış cihazlarda tek tıkla güvenli `MASTER` geçişi)* → yazma sonrası birebir geri okuma ve SHA256 doğrulama.
+- **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
 - **Temiz OpenWrt 6.18.39 imajı (Kararlı Sürüm):**
   - **Donanımsal PPE (HWNAT / `TC_SETUP_FT`):** `econet-eth` `ppe_enable=1` + `fw4` VLAN flow offload ilk açılıştan itibaren aktiftir.
@@ -46,3 +46,15 @@ Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
 - `SHA256`: `20e75ec735991630643dc6c3ad5668a9f8d51b55fe34e4b6eb2987aeedabe783` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c)
+
+---
+
+## Ekran Görüntüleri
+
+| Adım 2 & 3 — Canlı Doğrulama ve Yedekleme | Adım 4 — Kurulum ve Otomatik Açılış |
+|---|---|
+| ![Adım 2 ve 3](gorseller/adim2-3-yedekleme.png) | ![Adım 4](gorseller/adim4-kurulum-tamam.png) |
+
+| OpenWrt İlk Giriş (`root`) | OpenWrt Durum & 4-Port DSA (`lan1..lan3`, `wan`) |
+|---|---|
+| ![OpenWrt ilk giriş](gorseller/openwrt-ilk-giris.png) | ![OpenWrt durum ve DSA](gorseller/openwrt-durum-dsa.png) |
