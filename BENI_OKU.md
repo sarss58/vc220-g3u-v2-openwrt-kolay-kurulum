@@ -56,6 +56,16 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 
 ---
 
+## Son Güncellemeler ve Düzeltmeler (11.12.2026)
+
+- **Ayarları Koruyan Kalıcı Güncelleme (`sysupgrade`):** Artık sonraki OpenWrt güncellemelerinde internet (PPPoE), Wi-Fi ve sistem ayarlarınız silinmeden otomatik olarak korunur.
+- **Kilitlenme ve Donma Koruması:** Uzun süreli kullanımda veya yoğun trafikte modemde yaşanabilen donmalara karşı sistem ve bellek yönetimi iyileştirildi; olası bir kilitlenmede kendini ~30 saniyede otomatik yeniden başlatarak kurtaran koruma (`watchdog`) eklendi.
+- **VDSL2 & İnternet LED İyileştirmesi:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya modem AP modunda kullanıldığında kırmızı WAN LED'inin doğru durumda kalması sağlandı.
+- **Wi-Fi (2.4G / 5G) ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası oluşan bağlantı sorunu ve LED yanma modu düzeltildi.
+- **Ethernet ve Donanımsal Hızlandırma:** Switch kararlılığı iyileştirildi ve yüksek hızlarda düşük işlemci yükü için donanımsal ağ hızlandırma (PPE) eklendi.
+
+---
+
 ## Ekran Görüntüleri
 
 ### Adım 2 & 3 — Canlı Doğrulama ve 7 Bölümlü Zorunlu Yedekleme

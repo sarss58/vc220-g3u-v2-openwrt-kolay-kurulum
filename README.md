@@ -16,12 +16,13 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD/`BOOT_SLOT` doğrulaması *(2. slottan açılmış cihazlarda tek tıkla güvenli `MASTER` geçişi)* → yazma sonrası birebir geri okuma ve SHA256 doğrulama.
 - **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
-- **Temiz OpenWrt 6.18.39 imajı (Kararlı Sürüm):**
-  - **Donanımsal PPE (HWNAT / `TC_SETUP_FT`):** `econet-eth` `ppe_enable=1` + `fw4` VLAN flow offload ilk açılıştan itibaren aktiftir.
-  - **MT7530 4-Port DSA:** `lan1`, `lan2`, `lan3` ve `wan` portlarının tamamı ayrı ayrı yönetilebilir.
-  - **2.4 GHz & 5 GHz Wi-Fi ve LED'ler:** 2.4 GHz (`MT7603E`, fabrika `0x7592` EEPROM desteği) ve 5 GHz (`MT7663` AP firmware) ile 5 GHz / WAN LED'leri düzeltilmiştir.
-  - **Kalıcı `sysupgrade`:** Sonraki OpenWrt güncellemeleri ayarları koruyarak doğrudan LuCI veya SSH üzerinden yapılabilir.
-  - **Diğer:** VDSL2 PTM + PPPoE, Türkçe LuCI, SQM (CAKE), USB ve `fq_codel`/BQL ayarları dahildir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
+- **Temiz OpenWrt 6.18.39 imajı (Kararlı Sürüm — 11.12.2026 Güncellemesi):**
+  - **Ayarları Koruyan Kalıcı `sysupgrade`:** Sonraki yazılım güncellemelerinde PPPoE, Wi-Fi ve tüm cihaz ayarlarınızın silinmeden otomatik olarak korunması sağlandı.
+  - **Uzun Süreli Kararlılık ve Donma Koruması:** Yoğun kullanımda kilitlenme ve takılmaları önleyen sistem, bellek ve zamanlayıcı iyileştirmeleri ile modem donduğunda kendini ~30 saniyede otomatik kurtaran koruma (`watchdog`) eklendi.
+  - **Donanımsal Ağ Hızlandırma (PPE) ve 4-Port DSA:** `lan1`, `lan2`, `lan3` ve `wan` portları ayrı ayrı yönetilebilir; dahili switch kararlılık iyileştirmesiyle yüksek hızda düşük CPU kullanımı sağlar.
+  - **2.4 GHz & 5 GHz Wi-Fi ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası yaşanan bağlantı kopması giderildi; 5 GHz LED'i sabit/doğru çalışacak şekilde düzeltildi.
+  - **VDSL2 & Akıllı İnternet LED'i:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya AP modunda kırmızı WAN LED'inin doğru yanıp sönmesi sağlandı.
+  - **Diğer:** Türkçe LuCI arayüzü, SQM (CAKE), USB depolama desteği dahildir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
 - **Geliştirme aşamasında:** TR-069 güncellemeli `260605` sürüm desteği.
 
 ---
@@ -44,7 +45,7 @@ Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `20e75ec735991630643dc6c3ad5668a9f8d51b55fe34e4b6eb2987aeedabe783` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `1a25dd6dfa4f72d4f99ceffb20340341028cfaa25f7241d8f663950cc2de489f` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c)
 
 ---
