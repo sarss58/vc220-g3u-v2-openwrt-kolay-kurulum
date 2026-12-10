@@ -16,14 +16,25 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD/`BOOT_SLOT` doğrulaması *(2. slottan açılmış cihazlarda tek tıkla güvenli `MASTER` geçişi)* → yazma sonrası birebir geri okuma ve SHA256 doğrulama.
 - **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
-- **Temiz OpenWrt 6.18.39 imajı (Kararlı Sürüm — 11.12.2026 Güncellemesi):**
-  - **Ayarları Koruyan Kalıcı `sysupgrade`:** Sonraki yazılım güncellemelerinde PPPoE, Wi-Fi ve tüm cihaz ayarlarınızın silinmeden otomatik olarak korunması sağlandı.
-  - **Uzun Süreli Kararlılık ve Donma Koruması:** Yoğun kullanımda kilitlenme ve takılmaları önleyen sistem, bellek ve zamanlayıcı iyileştirmeleri ile modem donduğunda kendini ~30 saniyede otomatik kurtaran koruma (`watchdog`) eklendi.
-  - **Donanımsal Ağ Hızlandırma (PPE) ve 4-Port DSA:** `lan1`, `lan2`, `lan3` ve `wan` portları ayrı ayrı yönetilebilir; dahili switch kararlılık iyileştirmesiyle yüksek hızda düşük CPU kullanımı sağlar.
-  - **2.4 GHz & 5 GHz Wi-Fi ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası yaşanan bağlantı kopması giderildi; 5 GHz LED'i sabit/doğru çalışacak şekilde düzeltildi.
-  - **VDSL2 & Akıllı İnternet LED'i:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya AP modunda kırmızı WAN LED'inin doğru yanıp sönmesi sağlandı.
-  - **Diğer:** Türkçe LuCI arayüzü, SQM (CAKE), USB depolama desteği dahildir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
+- **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, donanımsal ağ hızlandırma (PPE), 4-port DSA (`lan1`..`lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB depolama ve ayarları koruyan kalıcı `sysupgrade` desteğini içerir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
 - **Geliştirme aşamasında:** TR-069 güncellemeli `260605` sürüm desteği.
+
+---
+
+## Eklenenler ve Güncellenenler
+
+> Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
+
+### 11.12.2026 — Kalıcı `sysupgrade`, Kararlılık ve Wi-Fi/LED Düzeltmeleri
+- **Ayarları Koruyan Kalıcı `sysupgrade`:** Sonraki yazılım güncellemelerinde PPPoE, Wi-Fi ve tüm cihaz ayarlarının silinmeden otomatik olarak korunması sağlandı.
+- **Uzun Süreli Kararlılık ve Donma Koruması:** Yoğun yük altında yaşanabilen donma ve kilitlenmelere karşı bellek ve sistem zamanlayıcı iyileştirmeleri yapıldı; olası bir kilitlenmede modemi ~30 saniye içinde otomatik yeniden başlatıp toparlayan koruma (`watchdog`) eklendi.
+- **Donanımsal Ağ Hızlandırma (PPE) ve Switch İyileştirmesi:** Yüksek hızlarda işlemci yükünü azaltan donanımsal hızlandırma aktif edildi; dahili switch kaynaklı kopmalara karşı kararlılık artırıldı.
+- **2.4 GHz & 5 GHz Wi-Fi ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası yaşanan bağlantı kopması giderildi; 5 GHz LED'inin doğru/sabit yanması sağlandı.
+- **VDSL2 & Akıllı İnternet LED'i:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya modem AP modunda kullanıldığında kırmızı WAN LED'inin doğru yanıp sönmesi sağlandı.
+
+### 09.12.2026 — İlk Topluluk Sürümü
+- UART kablosu gerektirmeyen tek dosyalı Türkçe web kurulum aracı (`kolay_kur.py`), 3 katmanlı güvenlik doğrulaması, 7 bölümlü zorunlu yedekleme (`mtd0..mtd6`) ve Dual-Boot kurulum desteği eklendi.
+- 4-port DSA (`lan1..lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE) ve USB depolama desteğiyle temiz OpenWrt 6.18.39 imajı yayınlandı.
 
 ---
 
