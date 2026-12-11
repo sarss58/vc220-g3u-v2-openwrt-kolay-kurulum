@@ -18,7 +18,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD/`BOOT_SLOT` doğrulaması *(2. slottan açılmış cihazlarda tek tıkla güvenli `MASTER` geçişi)* → yazma sonrası birebir geri okuma ve SHA256 doğrulama.
 - **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
-- **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, donanımsal ağ hızlandırma (PPE), 4-port DSA (`lan1`..`lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB depolama ve ayarları koruyan kalıcı `sysupgrade` desteğini içerir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
+- **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, donanımsal ağ hızlandırma (PPE), 4-port DSA (`lan1`..`lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB depolama, USB yazıcı sunucusu (`p910nd` / `kmod-usb-printer` + LuCI arayüzü) ve ayarları koruyan kalıcı `sysupgrade` desteğini içerir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
 - **Geliştirme aşamasında:** TR-069 güncellemeli `260605` sürüm desteği.
 
 ---
@@ -26,6 +26,9 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## Eklenenler ve Güncellenenler
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
+
+### 11.12.2026 (USB Yazıcı Desteği) — Ağ Yazıcısı Sunucusu (`p910nd` + LuCI)
+- **USB Ağ Yazıcısı Desteği Eklendi:** Çekirdek USB yazıcı sürücüsü (`kmod-usb-printer`), `p910nd` ağ yazıcı sunucusu (TCP port `9100`) ve Türkçe LuCI yönetim sayfası (**Hizmetler → p910nd - Yazıcı sunucusu**) imaja entegre edildi. Yazıcıyı modemin USB portuna bağlayıp LuCI ekranından etkinleştirerek ağ üzerinden çıktı alabilirsiniz.
 
 ### 11.12.2026 (Yükseltme & Klasik Kurulum Güncellemesi) — `yukseltme/` Web Arayüzü ve Salt Okunur `tclinux` Çözümü
 - **Klasik Kurulum (`boot_flag=0`) `tclinux` Salt Okunur Düzeltmesi:** İlk sürümlerde Klasik kurulumla kurulan modemlerde `tclinux` (`mtd4`) çekirdek DTS'inde salt okunur (`read-only`) kaldığı için `sysupgrade` yarıda kesiliyordu. Güncellenen `platform.sh` (ve yeni imaj içine eklenen kalıcı denetleyici), `tclinux` salt okunur olduğunda çekirdeği otomatik olarak yazılabilir `tclinux_2` (`mtd5`) yuvasına ve rootfs'i `ubi` (`mtd6`) üzerine yazıp `boot_flag` değerini `0 → 1` geçirir; tüm PPPoE/Wi-Fi ayarları korunur ve sonraki güncellemeler LuCI'den sorunsuz devam eder.
@@ -88,7 +91,7 @@ Ayrıntılı adım adım kılavuz, eski OpenWrt sürümlerinden yükseltme ve st
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `fa09302ce9ea7c4d9da052bb4d730641a67d4505ef27f8787839d53f8fc6a03d` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `477d4e17b3fcaf0458918c43ac4421614f88983ff13f0ed07beba00e1860826d` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 
 ---
