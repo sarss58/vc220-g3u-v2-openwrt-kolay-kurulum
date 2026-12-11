@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import html
 import http.server
@@ -37,11 +38,14 @@ IMAJ_PATH = IMAJ_DIR / "openwrt-vc220-g3u-v2-6.18.39-topluluk.bin"
 SHA_PATH = IMAJ_DIR / "SHA256SUMS"
 
 VC220_DES_KEY = b"\x40\xec\xc4\x3a\xca\x0a\x1d\xfe"
+CLASSIC_DES_KEY = b"\x47\x8d\xa5\x0b\xf9\xe3\xd2\xcf"
 MAX_CONF_XML = 0x40000
 KERNEL_SPLIT_OFF = 0x420000  # 4.325.376 B (tplink-v2-header + kernel)
+MIN_SUPPORTED_SW_CODE = 230301
+SLOT0_MIN_UNIX_TS = 1672531200  # 2023-01-01 00:00:00 UTC
 
 VERIFIED_SW_CODES = {"241120", "230301"}
-BLOCKED_SW_CODES = {"260605"}
+BLOCKED_SW_CODES = {"260605", "210129"}
 
 EXPECTED_MTD_SIZES = {
     0: ("boot", 0x0020000),
@@ -147,8 +151,20 @@ def _des_subkeys(key8: bytes) -> list[int]:
     return keys
 
 
-_VC220_SUBKEYS_ENC = _des_subkeys(VC220_DES_KEY)
-_VC220_SUBKEYS_DEC = list(reversed(_VC220_SUBKEYS_ENC))
+_DES_SUBKEY_CACHE: dict[bytes, tuple[list[int], list[int]]] = {}
+
+
+def _get_des_subkeys(key8: bytes) -> tuple[list[int], list[int]]:
+    cached = _DES_SUBKEY_CACHE.get(key8)
+    if cached is None:
+        enc = _des_subkeys(key8)
+        cached = (enc, list(reversed(enc)))
+        _DES_SUBKEY_CACHE[key8] = cached
+    return cached
+
+
+_get_des_subkeys(VC220_DES_KEY)
+_get_des_subkeys(CLASSIC_DES_KEY)
 
 
 def _des_feistel(r: int, subkey: int) -> int:
@@ -162,11 +178,12 @@ def _des_feistel(r: int, subkey: int) -> int:
     return _permute(s_out, 32, _P)
 
 
-def des_ecb_crypt(data: bytes, encrypt: bool) -> bytes:
+def des_ecb_crypt(data: bytes, encrypt: bool, key: bytes = VC220_DES_KEY) -> bytes:
     """Harici OpenSSL/kütüphane olmadan saf Python ile DES-ECB şifreleme/çözme."""
     if len(data) & 7:
         raise ValueError("DES-ECB veri uzunluğu 8'in katı olmalıdır.")
-    subkeys = _VC220_SUBKEYS_ENC if encrypt else _VC220_SUBKEYS_DEC
+    enc_keys, dec_keys = _get_des_subkeys(key)
+    subkeys = enc_keys if encrypt else dec_keys
     out = bytearray(len(data))
     for off in range(0, len(data), 8):
         block = int.from_bytes(data[off : off + 8], "big")
@@ -319,26 +336,33 @@ def uncompress_lzs(src: bytes) -> bytes:
     return bytes(dst)
 
 
-def decode_conf(raw_bin: bytes) -> str:
+def decode_conf_with_key(raw_bin: bytes) -> tuple[str, bytes]:
+    """conf.bin dosyasını bilinen VC220 ve klasik TP-Link DES anahtarlarıyla çözer."""
     if len(raw_bin) < 24 or (len(raw_bin) & 7):
         raise ValueError("Geçersiz conf.bin dosya boyutu.")
-    dec = des_ecb_crypt(raw_bin, encrypt=False)
-    if not any(dec[:16] == hashlib.md5(dec[16 : len(dec) - i]).digest() for i in range(8)):
-        raise ValueError(
-            "MD5 doğrulaması başarısız! Dosya bozuk olabilir veya cihaz uyumsuz TR-069 (260605+) şifrelemesi kullanıyor olabilir."
-        )
-    xml_bytes = uncompress_lzs(dec[16:])
-    return xml_bytes.rstrip(b"\x00").decode("utf-8", errors="replace")
+    for key in (VC220_DES_KEY, CLASSIC_DES_KEY):
+        dec = des_ecb_crypt(raw_bin, encrypt=False, key=key)
+        if any(dec[:16] == hashlib.md5(dec[16 : len(dec) - i]).digest() for i in range(8)):
+            xml_bytes = uncompress_lzs(dec[16:])
+            return xml_bytes.rstrip(b"\x00").decode("utf-8", errors="replace"), key
+    raise ValueError(
+        "MD5 doğrulaması başarısız! Dosya bozuk olabilir veya cihaz uyumsuz TR-069 (260605+) şifrelemesi kullanıyor olabilir."
+    )
 
 
-def encode_conf(xml_text: str) -> bytes:
+def decode_conf(raw_bin: bytes) -> str:
+    xml_text, _ = decode_conf_with_key(raw_bin)
+    return xml_text
+
+
+def encode_conf(xml_text: str, key: bytes = VC220_DES_KEY) -> bytes:
     raw = xml_text.encode("utf-8") + b"\x00"
     size, comp = compress_lzs(raw)
     digest = hashlib.md5(comp[:size]).digest()
     payload = digest + comp
     if len(payload) & 7:
         payload += b"\0" * (8 - (len(payload) & 7))
-    return des_ecb_crypt(payload, encrypt=True)
+    return des_ecb_crypt(payload, encrypt=True, key=key)
 
 
 def _extract_xml_val(xml_text: str, tag: str) -> str:
@@ -348,8 +372,8 @@ def _extract_xml_val(xml_text: str, tag: str) -> str:
     return (m.group(1) if m.group(1) is not None else m.group(2)).strip()
 
 
-def analyze_conf_compatibility(xml_text: str) -> dict:
-    """conf.bin içindeki donanım ve yazılım sürümünü denetler (260605 engelli)."""
+def analyze_conf_compatibility(xml_text: str, conf_key: bytes = VC220_DES_KEY) -> dict:
+    """conf.bin içindeki donanım ve yazılım sürümünü denetler (260605 ve klasik 210129 engelli)."""
     hw = _extract_xml_val(xml_text, "HardwareVersion")
     sw = _extract_xml_val(xml_text, "SoftwareVersion")
     serial = _extract_xml_val(xml_text, "SerialNumber")
@@ -367,6 +391,21 @@ def analyze_conf_compatibility(xml_text: str) -> dict:
             "sw_code": sw_code,
             "serial": serial,
             "reason": f"Uyumsuz donanım sürümü: '{hw}'. Yalnızca 'VC220-G3u v2 00000001' desteklenir.",
+        }
+
+    if conf_key == CLASSIC_DES_KEY or "210129" in sw or (sw_code.isdigit() and int(sw_code) < MIN_SUPPORTED_SW_CODE):
+        return {
+            "status": "blocked",
+            "allowed": False,
+            "hw": hw,
+            "sw": sw or "(eski klasik sürüm)",
+            "sw_code": sw_code,
+            "serial": serial,
+            "reason": (
+                f"ENGELLENDİ: '{sw or '210129'}' eski / klasik şifreli sürüm şu an desteklenmiyor. "
+                "Bu sürümde fabrika test yaması web arayüzünü ve fiziksel tuşları kilitleyebildiği için işlem "
+                "güvenliğiniz adına durduruldu (desteklenen sürümler: 230301 ve 241120)."
+            ),
         }
 
     if sw_code in BLOCKED_SW_CODES or (sw_code.isdigit() and int(sw_code) >= 260000) or "260605" in sw:
@@ -564,6 +603,15 @@ class TelnetShell:
         chk = self._wait_until(("__kk_ready__", "command not found"), 2.0)
         return ("__KK_READY__" in chk), chk
 
+    @staticmethod
+    def _raise_if_locked_out(text: str) -> None:
+        low = text.lower()
+        if "try again after" in low or "authorization failed after" in low:
+            raise RuntimeError(
+                "Modem çoklu hatalı giriş nedeniyle geçici 600 sn koruma kilidine girdi. "
+                "Modemi güç tuşundan kapatıp açarak kilidi hemen sıfırlayabilirsiniz."
+            )
+
     def connect(self, creds: list[tuple[str, str]]) -> str:
         last_err = "Giriş yapılamadı"
         for user, pwd in creds:
@@ -571,19 +619,25 @@ class TelnetShell:
                 self.close()
                 try:
                     self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
-                    banner = self._wait_until(("login:", "username:", "#", ">"), 4.0)
+                    banner = self._wait_until(("login:", "username:", "#", ">", "try again after"), 4.0)
+                    self._raise_if_locked_out(banner)
                     low = banner.lower()
                     if "login:" in low or "username:" in low:
                         self._send_paced((user + "\r\n").encode())
-                        p_out = self._wait_until(("password:", "#", ">"), 3.0)
+                        p_out = self._wait_until(("password:", "#", ">", "try again after"), 3.0)
+                        self._raise_if_locked_out(p_out)
                         if "password:" in p_out.lower():
                             self._send_paced((pwd + "\r\n").encode())
-                            after = self._wait_until(("#", "$", ">", "incorrect", "failed", "login:", "username:"), 3.5)
+                            after = self._wait_until(
+                                ("#", "$", ">", "incorrect", "failed", "login:", "username:", "try again after"),
+                                3.5,
+                            )
                         else:
                             after = p_out
                     else:
                         after = banner
 
+                    self._raise_if_locked_out(after)
                     alow = after.lower()
                     if "incorrect" in alow or "failed" in alow or "login:" in alow or "username:" in alow:
                         last_err = f"Kimlik reddedildi ({user})"
@@ -993,6 +1047,31 @@ class BackupPutHandler(http.server.BaseHTTPRequestHandler):
 # ============================================================================
 # 6. Canlı Modem İşlemleri (Kontrol, Yedekleme, Kurulum, Geri Dönüş)
 # ============================================================================
+def parse_slot0_squashfs_info(slot0_hex: str) -> dict:
+    """`hexdump -C -n 16 /dev/mtd5` çıktısından SquashFS geçerliliğini ve derleme tarihini çözer."""
+    hex_bytes: list[int] = []
+    for ln in slot0_hex.splitlines():
+        m = re.match(r"^\s*[0-9a-fA-F]{4,8}\s+((?:[0-9a-fA-F]{2}\s+){1,16})", ln)
+        if not m:
+            continue
+        for tok in m.group(1).split():
+            if len(hex_bytes) < 16:
+                hex_bytes.append(int(tok, 16))
+    if len(hex_bytes) < 12:
+        return {"valid": False, "mkfs_time": 0, "date_str": "", "is_old_slot0": False}
+    raw = bytes(hex_bytes[:16])
+    if raw[:4] != b"hsqs":
+        return {"valid": False, "mkfs_time": 0, "date_str": "", "is_old_slot0": False}
+    mkfs_time = unpack_from("<I", raw, 8)[0]
+    try:
+        dt = datetime.datetime.fromtimestamp(mkfs_time, datetime.timezone.utc)
+        date_str = dt.strftime("%Y-%m-%d")
+    except (OSError, OverflowError, ValueError):
+        date_str = ""
+    is_old = mkfs_time < SLOT0_MIN_UNIX_TS
+    return {"valid": True, "mkfs_time": mkfs_time, "date_str": date_str, "is_old_slot0": is_old}
+
+
 def run_live_check() -> dict:
     ts = TelnetShell(STATE.modem_ip)
     try:
@@ -1003,11 +1082,13 @@ def run_live_check() -> dict:
         sw_hint = ts.run("cat /etc/*version* /tmp/*ver* 2>/dev/null | head -n 20", 3.0)
 
         base_url = f"http://{STATE.host_ip}:8090"
-        mtdinfo_out = ts.run(
-            f"cd /tmp && wget -q -O mtdinfo {base_url}/araclar/mtdinfo && chmod +x mtdinfo && ./mtdinfo",
-            6.0,
+        dl_res = ts.run(
+            f"cd /tmp && wget -q -O mtdinfo {base_url}/araclar/mtdinfo && chmod +x mtdinfo && echo __DL_OK__ || echo __DL_FAIL__",
+            8.0,
         )
-        slot0_hex = ts.run("hexdump -C -n 4 /dev/mtd5 2>/dev/null", 3.0)
+        mtdinfo_dl_ok = "__DL_OK__" in dl_res
+        mtdinfo_out = ts.run("cd /tmp && ./mtdinfo", 5.0) if mtdinfo_dl_ok else ""
+        slot0_hex = ts.run("hexdump -C -n 16 /dev/mtd5 2>/dev/null", 3.0)
     finally:
         ts.close()
 
@@ -1017,7 +1098,9 @@ def run_live_check() -> dict:
     dualboot_ok = "DUALBOOT_OK=1" in mtdinfo_out
     klasik_ok = "KLASIK_OK=1" in mtdinfo_out
     boot_slot = "SLAVE" if "BOOT_SLOT=SLAVE" in mtdinfo_out else ("MASTER" if "BOOT_SLOT=MASTER" in mtdinfo_out else "UNKNOWN")
-    slot0_valid = ("68 73 71 73" in slot0_hex)
+    slot0_info = parse_slot0_squashfs_info(slot0_hex)
+    slot0_valid = bool(slot0_info["valid"])
+    slot0_old = bool(slot0_info["is_old_slot0"])
 
     # Sürüm & MTD güvenlik kontrolü
     blocked = ""
@@ -1026,8 +1109,16 @@ def run_live_check() -> dict:
         blocked = "ENGELLENDİ: Modemde Linux kabuğuna (sh) geçilemedi — yalnızca TP-Link CLI yanıtı alındı. Adım 1 (conf_root_shell.bin) işlemini tekrar uygulayın."
     elif "260605" in combined_ver or "2026" in proc_ver:
         blocked = "ENGELLENDİ: Canlı modemde 260605 / 2026 TR-069 sürümü algılandı!"
+    elif "210129" in combined_ver or " 2021" in proc_ver:
+        blocked = "ENGELLENDİ: Canlı modemde desteklenmeyen eski 210129 / 2021 sürümü algılandı!"
     elif "2.6.36" not in proc_ver:
         blocked = f"ENGELLENDİ: Beklenmeyen stok çekirdek sürümü ({proc_ver})."
+    elif not mtdinfo_dl_ok:
+        blocked = (
+            f"ENGELLENDİ: Modem PC'deki {base_url}/araclar/mtdinfo adresine erişemedi! "
+            "Bilgisayarda Wi-Fi ve VPN'i kapatın, Windows Güvenlik Duvarı'nda 8090/8097 portlarına izin verin "
+            "ve Gelişmiş Ağ Ayarları'ndan PC IP adresinin Ethernet kartı IP'niz (192.168.1.x) olduğunu doğrulayın."
+        )
     elif not dualboot_ok:
         blocked = "ENGELLENDİ: /proc/mtd bölüm tablosu beklenen VC220-G3u v2 Dual-Boot düzeniyle eşleşmiyor."
     elif boot_slot == "SLAVE" and not slot0_valid:
@@ -1047,6 +1138,8 @@ def run_live_check() -> dict:
         STATE.backup_dir = BASE_DIR / f"yedek_{mac_tag}"
         STATE.live_info = {
             "mac": mac.group(1) if mac else "Bilinmiyor",
+            "host_url": base_url,
+            "mtdinfo_dl_ok": mtdinfo_dl_ok,
             "proc_version": proc_ver,
             "proc_mtd": proc_mtd,
             "mtdinfo": mtdinfo_out,
@@ -1054,6 +1147,8 @@ def run_live_check() -> dict:
             "klasik_ok": klasik_ok,
             "boot_slot": boot_slot,
             "slot0_valid": slot0_valid,
+            "slot0_date": slot0_info["date_str"],
+            "slot0_old": slot0_old,
         }
         # Eğer diskte zaten eksiksiz yedek varsa otomatik doğrula
         STATE.backup_verified = verify_backup_dir(STATE.backup_dir)
@@ -1192,6 +1287,14 @@ def switch_to_master_slot() -> dict:
     """BOOT_SLOT=SLAVE iken kurulum öncesi modemi güvenli Slot 0 (MASTER) üzerinden yeniden başlatır ve açılışı otomatik yakalar."""
     if not STATE.live_ok or not STATE.live_info.get("slot0_valid"):
         raise RuntimeError("Slot 0 (mtd5) doğrulanmadığı için geçiş yapılamaz.")
+    if not STATE.backup_verified:
+        raise RuntimeError("Slot 0 (MASTER) geçişi yapmadan önce Adım 3 tam modem yedeğini almanız gerekir.")
+    if STATE.live_info.get("slot0_old"):
+        d = STATE.live_info.get("slot0_date") or "2023 öncesi"
+        raise RuntimeError(
+            f"Slot 0 (mtd5) içinde eski tarihli ({d}, ör. 210129) yazılım tespit edildi; "
+            "mtd2 ayar şifreleme çakışması riskine karşı Slot 0 geçişi güvenlik gereği engellendi."
+        )
     base_url = f"http://{STATE.host_ip}:8090"
     ts = TelnetShell(STATE.modem_ip)
     try:
@@ -1518,8 +1621,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <p>Modem arayüzünde <em>Yazılım Versiyonu</em> <b>241120</b> veya <b>230301</b> ile biten VC220-G3u v2 modemler sorunsuz kurulur.</p>
       </div>
       <div class="compat-box compat-no">
-        <h3>⛔ Engellenen Sürüm (TR-069 Güncellemeli)</h3>
-        <p>Sürümünüz <b>VC220-G3u-v2.0_260605</b> ise şifreleme yapısı farklı olduğu için araç güvenliğiniz adına işlemi otomatik engeller.</p>
+        <h3>⛔ Engellenen Sürümler (TR-069 &amp; Eski Klasik)</h3>
+        <p>Sürümünüz <b>VC220-G3u-v2.0_260605</b> veya <b>210129</b> (230301 öncesi) ise şifreleme/ayar yapısı farklı olduğu için araç güvenliğiniz adına işlemi otomatik engeller.</p>
       </div>
     </div>
     <div class="checklist">
@@ -1847,7 +1950,9 @@ async function refresh() {
   // Step 2 (<details> kapanmaması için yalnızca içerik değişince DOM güncelle)
   const waitingMaster = s.install_running && s.active_job === 'wait_master';
   const isSlave = s.live_ok && s.live_info && s.live_info.boot_slot === 'SLAVE';
-  const liveSig = JSON.stringify([waitingMaster, waitingMaster ? Math.floor(s.job_elapsed || 0) : 0, s.live_checked, s.live_ok, s.live_blocked_reason, s.live_info]);
+  const slot0Old = !!(s.live_info && s.live_info.slot0_old);
+  const slot0Date = (s.live_info && s.live_info.slot0_date) ? s.live_info.slot0_date : 'bilinmiyor';
+  const liveSig = JSON.stringify([waitingMaster, waitingMaster ? Math.floor(s.job_elapsed || 0) : 0, s.live_checked, s.live_ok, s.live_blocked_reason, s.live_info, s.backup_verified]);
   if ((s.live_checked || waitingMaster) && liveSig !== prevLiveSig) {
     prevLiveSig = liveSig;
     if (waitingMaster) {
@@ -1858,12 +1963,24 @@ async function refresh() {
       const slotTxt = s.live_info.boot_slot === 'SLAVE'
         ? '⚠️ 2. Slot (SLAVE)'
         : (s.live_info.boot_slot === 'MASTER' ? '✅ 1. Slot (MASTER)' : 'Bilinmiyor');
-      const slaveAlert = isSlave
-        ? `<div class="alert warn" style="margin-top:10px">
-            <b>⚠️ Önemli — Modem 2. Slottan (SLAVE / mtd8) Çalışıyor:</b> Kurulum sırasında aktif kök dosya sisteminin silinmemesi için OpenWrt yazmadan önce modemi 1. Slota (<b>MASTER / mtd4+mtd5</b>) geçirmeniz gerekir. Yedek alabilirsiniz; kurulum öncesi aşağıdaki butona basıp ~60 sn bekledikten sonra tekrar kontrol edin.<br>
+      let slaveAlert = '';
+      if (isSlave) {
+        if (slot0Old) {
+          slaveAlert = `<div class="alert err" style="margin-top:10px">
+            <b>⛔ Güvenlik Engeli — Slot 0 İçinde Eski Yazılım (${esc(slot0Date)}):</b> Modem 2. Slottan (SLAVE) çalışıyor ancak 1. Slotta (<code>mtd5</code>) 2023 öncesi (ör. <code>210129</code>) eski yazılım tespit edildi. Slot 0'a geçilirse <code>mtd2</code> ayar şifresi uyuşmayacağı için modem erişimi kilitlenebilir; bu yüzden otomatik Slot 0 geçişi güvenlik gereği engellendi. (Adım 3'te tam yedeğinizi yine alabilirsiniz.)
+          </div>`;
+        } else if (!s.backup_verified) {
+          slaveAlert = `<div class="alert warn" style="margin-top:10px">
+            <b>⚠️ Önemli — Modem 2. Slottan (SLAVE / mtd8) Çalışıyor:</b> Slot 0'a (<code>mtd4+mtd5</code>, tarih: <code>${esc(slot0Date)}</code>) geçmeden önce güvenlik gereği aşağıdan <b>Adım 3 (Tam Yedek)</b> işlemini tamamlayın; yedek doğrulandığında Slot 0 geçiş butonu açılacaktır.<br>
+            <div class="row" style="margin-bottom:0"><button id="btn_switch_master" class="btn-warn" disabled>🔒 Önce Adım 3 Tam Yedeğini Alın</button></div>
+          </div>`;
+        } else {
+          slaveAlert = `<div class="alert warn" style="margin-top:10px">
+            <b>⚠️ Önemli — Modem 2. Slottan (SLAVE / mtd8) Çalışıyor:</b> Yedek doğrulandı; Slot 0 (<code>mtd4+mtd5</code>, tarih: <code>${esc(slot0Date)}</code>) uyumlu görünüyor. OpenWrt kurmadan önce modemi 1. Slota (<b>MASTER</b>) geçirin (~60 sn bekleyin).<br>
             <div class="row" style="margin-bottom:0"><button id="btn_switch_master" class="btn-warn" onclick="switchToMaster()">🔄 Slot 0 (MASTER) Geçişi Yap &amp; Yeniden Başlat</button></div>
-          </div>`
-        : '';
+          </div>`;
+        }
+      }
       document.getElementById('live_res').innerHTML =
         `<div class="alert ok">
           <b>✅ Canlı doğrulama başarılı!</b> Modem uyumlu ve yedekleme için hazır.
@@ -1879,12 +1996,18 @@ async function refresh() {
           </details>
         </div>`;
     } else {
+      const dbgText = [
+        s.live_info.host_url ? `Dosya Sunucusu: ${s.live_info.host_url}` : '',
+        s.live_info.proc_version || '',
+        s.live_info.proc_mtd ? `--- /proc/mtd ---\n${s.live_info.proc_mtd}` : '',
+        s.live_info.mtdinfo ? `--- mtdinfo ---\n${s.live_info.mtdinfo}` : ''
+      ].filter(Boolean).join('\n\n');
       document.getElementById('live_res').innerHTML =
         `<div class="alert err">
           <b>❌ Doğrulama Engellendi:</b> ${esc(s.live_blocked_reason)}
           <details style="margin-top:8px">
             <summary>Teknik Hata Ayrıntıları</summary>
-            <pre>${esc(s.live_info.proc_version || '')}\n${esc(s.live_info.mtdinfo || '')}</pre>
+            <pre>${esc(dbgText)}</pre>
           </details>
         </div>`;
     }
@@ -1898,11 +2021,15 @@ async function refresh() {
   const btnLive = document.getElementById('btn_live');
   if (btnLive) btnLive.disabled = busy;
   document.getElementById('btn_backup').disabled = !s.live_ok || busy;
+  const btnSw = document.getElementById('btn_switch_master');
+  if (btnSw) btnSw.disabled = !s.backup_verified || slot0Old || busy;
   document.getElementById('btn_install').disabled = !(s.live_ok && s.backup_verified && s.imaj_ok && !isSlave) || busy;
   document.getElementById('btn_restore_db').disabled = !s.live_ok || busy;
   document.getElementById('btn_restore_kl').disabled = !(s.live_ok && s.backup_verified) || busy;
   document.getElementById('slave_warn').innerHTML = isSlave
-    ? `<div class="alert warn"><b>🔒 Güvenlik Kilidi:</b> Modem şu an 2. Slottan (SLAVE / <code>mtd8</code>) çalıştığı için kurulum butonu kilitlidir. Yukarıdaki <b>Adım 2</b> içinden <b>"Slot 0 (MASTER) Geçişi Yap"</b> butonuna basın (~60 sn), ardından Adım 2 kontrolünü tekrar çalıştırın.</div>`
+    ? (slot0Old
+      ? `<div class="alert err"><b>⛔ Güvenlik Kilidi:</b> Modem 2. Slottan (SLAVE / <code>mtd8</code>) çalışıyor ancak Slot 0 (<code>mtd5</code>) içinde eski tarihli (${esc(slot0Date)}) yazılım bulunduğu için Slot 0 geçişi ve kurulum engellendi.</div>`
+      : `<div class="alert warn"><b>🔒 Güvenlik Kilidi:</b> Modem şu an 2. Slottan (SLAVE / <code>mtd8</code>) çalıştığı için kurulum butonu kilitlidir. Önce Adım 3 yedeğini alın, ardından yukarıdaki <b>Adım 2</b> içinden <b>"Slot 0 (MASTER) Geçişi Yap"</b> butonuna basın (~60 sn).</div>`)
     : '';
 
   // Step 3 Canlı Yedek İlerleme Takibi
@@ -2103,12 +2230,12 @@ class WebUiHandler(http.server.BaseHTTPRequestHandler):
                 self._json({"error": "Dosya bulunamadı."}, 400)
                 return
             try:
-                xml = decode_conf(raw_bin)
-                info = analyze_conf_compatibility(xml)
+                xml, conf_key = decode_conf_with_key(raw_bin)
+                info = analyze_conf_compatibility(xml, conf_key)
                 patched_bin = None
                 if info["allowed"]:
                     patched_xml = patch_xml_root_and_shell(xml)
-                    patched_bin = encode_conf(patched_xml)
+                    patched_bin = encode_conf(patched_xml, key=conf_key)
                     if decode_conf(patched_bin) != patched_xml:
                         raise RuntimeError("conf_root_shell.bin doğrulama eşleşmedi!")
                 with STATE.lock:
@@ -2195,20 +2322,20 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.check_conf:
-        xml = decode_conf(args.check_conf.read_bytes())
-        info = analyze_conf_compatibility(xml)
+        xml, conf_key = decode_conf_with_key(args.check_conf.read_bytes())
+        info = analyze_conf_compatibility(xml, conf_key)
         print(json.dumps(info, ensure_ascii=False, indent=2))
         return 0 if info["allowed"] else 2
 
     if args.patch_conf:
         in_p, out_p = pathlib.Path(args.patch_conf[0]), pathlib.Path(args.patch_conf[1])
-        xml = decode_conf(in_p.read_bytes())
-        info = analyze_conf_compatibility(xml)
+        xml, conf_key = decode_conf_with_key(in_p.read_bytes())
+        info = analyze_conf_compatibility(xml, conf_key)
         if not info["allowed"]:
             print(info["reason"], file=sys.stderr)
             return 2
         patched = patch_xml_root_and_shell(xml)
-        blob = encode_conf(patched)
+        blob = encode_conf(patched, key=conf_key)
         if decode_conf(blob) != patched:
             raise RuntimeError("Doğrulama hatası")
         out_p.write_bytes(blob)

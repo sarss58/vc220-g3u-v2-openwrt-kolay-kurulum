@@ -9,7 +9,10 @@ Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem aras
 Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Cihaz Bilgisi** ekranından **Yazılım Versiyonu** satırını kontrol edin:
 
 - ✅ **Doğrulanmış Uyumlu Sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
-- ⛔ **ENGELLİ (Yüklemeyin!):** **`VC220-G3u-v2.0_260605`** (TR-069 ile güncellenmiş yeni sürüm). Bu sürümün yapısı henüz çözülmediği için kurulum aracı **hem `conf.bin` aşamasında hem canlı modem kontrolünde işlemi otomatik durdurur**.
+- ⛔ **ENGELLİ (Yüklemeyin!):**
+  - **`VC220-G3u-v2.0_260605`** (TR-069 ile güncellenmiş yeni sürüm; yapısı henüz çözülmemiştir).
+  - **`VC220-G3u-v2.0_210129`** ve `230301` öncesi eski sürümler (`conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için desteklenmez).
+  - Kurulum aracı bu sürümleri **hem `conf.bin` aşamasında hem canlı modem kontrolünde (Slot 0 dahil)** tespit edip işlemi otomatik durdurur.
 - ✅ **Donanım Versiyonu:** `VC220-G3u v2 00000001`
 
 ---
@@ -24,7 +27,7 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılacaktır. *(Modeminizin stok IP adresi `192.168.1.1` dışında ise üstteki **Gelişmiş Ağ ve Bağlantı Ayarları** bölümünden **Modem IP**'yi yazıp PC IP kutusunu boş bırakarak **Ayarları Kaydet**'e basın.)*
 4. **Adım 1 (`conf.bin`):** Modem arayüzünden indirdiğiniz `conf.bin` yedeğini seçip **"conf.bin Kontrol Et & Erişim Aç"** butonuna basın. Uyumluysa çıkan **`conf_root_shell.bin`** dosyasını indirip modem arayüzünden **Geri Yükle** ile yükleyin. Modem ~60 saniyede yeniden açılır.
 5. **Adım 2 (Canlı Kontrol):** **"Modeme Bağlan ve Uyumluluğu Kontrol Et"** butonuna basın. Araç sürümü, çekirdeği ve NAND bölüm tablosunu salt okunur denetler.
-   - Modem 2. slottan (`BOOT_SLOT=SLAVE`) çalışıyorsa araç güvenlik gereği Adım 4'ü kilitler ve **"🔄 Slot 0 (MASTER) Geçişi Yap & Yeniden Başlat"** butonu sunar; yeniden açılış otomatik yakalanır *(Slot 0'da Telnet kapalıysa Adım 1'i tekrarlayın)*.
+   - Modem 2. slottan (`BOOT_SLOT=SLAVE`) çalışıyorsa araç güvenlik gereği Adım 4'ü kilitler ve Slot 0 (`mtd5`) yazılım tarihini denetler; önce **Adım 3 (Tam Yedek)** tamamlandıktan sonra **"🔄 Slot 0 (MASTER) Geçişi Yap & Yeniden Başlat"** butonu açılır *(Slot 0'da `210129` gibi 2023 öncesi eski sürüm varsa güvenlik gereği geçiş engellenir; uyumlu Slot 0'da Telnet kapalıysa Adım 1'i tekrarlayın)*.
 6. **Adım 3 (Zorunlu Yedek):** **"Tam Yedeği Bilgisayara Al (~70 MB)"** butonuna basın. Modeminizin `mtd0..mtd6` yedekleri `yedek_<MAC>/` klasörüne alınmadan kurulum açılmaz (~1 dakika); aktarım ilerlemesi ve günlüğü Adım 3 içinde canlı izlenebilir.
 7. **Adım 4 (Kurulum):**
    - **Seçenek A — Çift Sistemli Kurulum (Dual-Boot) *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur, orijinal TP-Link yazılımınız **silinmez**.

@@ -5,7 +5,9 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 > [!IMPORTANT]
 > **Sürüm Uyumluluğu (Okumadan Başlamayın!)**
 > - ✅ **Uyumlu bilinen sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
-> - ⛔ **ENGELLİ (TR-069 güncellemeli sürüm):** `VC220-G3u-v2.0_260605` — Kurulum aracı güvenliğiniz için hem `conf.bin` aşamasında hem canlı modem kontrolünde bu sürümü tespit edip işlemi otomatik durdurur.
+> - ⛔ **ENGELLİ Sürümler:**
+>   - `VC220-G3u-v2.0_260605` (TR-069 güncellemeli sürüm — şifreleme yapısı çözülemediği için araç işlemi durdurur).
+>   - `VC220-G3u-v2.0_210129` ve `230301` öncesi sürümler (klasik şifreleme/ayar yapısı nedeniyle `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için araç işlemi güvenlik gereği durdurur).
 > - ✅ **Donanım:** `VC220-G3u v2 00000001` (EcoNet EN751221, 128 MB RAM / 128 MB NAND)
 
 ---
@@ -24,6 +26,11 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## Eklenenler ve Güncellenenler
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
+
+### 11.12.2026 (Araç Güvenlik Güncellemesi) — `210129` Engeli, `:8090` Teşhisi & Slot 0 Koruması
+- **Eski `210129` Sürüm Tespiti ve Engeli:** Klasik DES anahtarıyla (`478da50bf9e3d2cf`) şifreli `210129` (`conf.bin` ve canlı çekirdek) sürümleri tanınarak Adım 1'de güvenli şekilde engellendi; `X_TP_IsManufacture` kaynaklı arayüz/buton kilitlenme riski kapatıldı.
+- **`SLAVE -> MASTER` Yedek & Slot 0 Tarih Koruması:** 2. slottan (`SLAVE`) açılmış modemlerde önce Adım 3 tam yedeği zorunlu kılındı; Slot 0 (`mtd5`) SquashFS tarihi `2023` öncesi (`210129` gibi) ise `mtd2` ayar çakışmasını önlemek için otomatik Slot 0 geçişi engellendi.
+- **Adım 2 Ağ Teşhisi & Telnet Kilit Uyarısı:** `mtdinfo` indirme hatası (`/proc/mtd` yerine `:8090` güvenlik duvarı/Wi-Fi-VPN uyarısı) ayrıştırıldı, `Teknik Hata Ayrıntıları` zenginleştirildi ve 5 hatalı giriş sonrası 600 sn Telnet kilidi algılama eklendi.
 
 ### 11.12.2026 (Güncelleme) — Web Arayüzünde Canlı DSL Hat Değerleri & Güncelleme İyileştirmesi
 - **Web Arayüzünde Canlı DSL (VDSL2/ADSL) Değerleri:** OpenWrt arayüzünde **Durum → Genel Bakış** ve **Durum → xDSL** sayfalarına canlı hat bilgileri eklendi (hat durumu, hız, ulaşılabilir maksimum hız, gürültü marjı / SNR, hat zayıflaması, gecikme ve hata sayaçları).
