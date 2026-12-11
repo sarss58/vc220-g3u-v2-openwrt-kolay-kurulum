@@ -60,7 +60,24 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
      ```
 3. Tarayıcıda açılan sayfada (`http://127.0.0.1:8080`) sırasıyla **Adım 1 → 4** yönergelerini izleyin.
 
-Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [BENI_OKU.md](BENI_OKU.md) dosyasına bakın.
+Ayrıntılı adım adım kılavuz, eski OpenWrt sürümlerinden yükseltme ve stok yazılıma dönüş komutları için [BENI_OKU.md](BENI_OKU.md) dosyasına bakın.
+
+---
+
+## Mevcut OpenWrt Kurulumunu Yeni Sürüme Yükseltme (`sysupgrade`)
+
+> [!IMPORTANT]
+> **Tek imaj dosyası kullanılır:** [imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin](imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin) dosyası hem ilk kurulum hem de LuCI / `sysupgrade` yükseltme imajıdır (ayrı bir yükseltme dosyası yoktur).
+
+- **11.12.2026 veya sonrası sürümde olanlar:** Doğrudan **LuCI → Sistem → Yedekle / Yazılım Güncelle → İmaj Yükle** üzerinden `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını seçip güncelleyebilirsiniz; ayarlarınız otomatik korunur.
+- **09.12.2026 / 10.12.2026 ilk sürümünü kurmuş olanlar (`Image check failed` hatası alanlar):**
+  - Eski sürümlerdeki `/lib/upgrade/platform.sh` ham imajı tanımadığı için **kesinlikle "Zorla yükseltme" seçeneğini kullanmayın!**
+  - Ayrıntılı rehber ve araçlar [yukseltme/](yukseltme/README.md) klasöründedir:
+    - **1. Yol (Web Arayüzlü Otomatik Araç):** Windows'ta **`yukseltme\GUNCELLE.bat`** (veya Linux'ta `./yukseltme/guncelle.sh`) çalıştırın; tarayıcıda yükseltme ekranını açar, önce ayar yedeğinizi alır, ardından PPPoE/Wi-Fi ayarlarınızı koruyarak yeni sürüme yükseltir.
+    - **2. Yol (LuCI'den Yükseltmek İçin):** Modem SSH konsolunda tek seferlik şu komutu çalıştırdıktan sonra LuCI'den `openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını hatasız yükleyebilirsiniz:
+      ```sh
+      wget -O /lib/upgrade/platform.sh https://raw.githubusercontent.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum/main/yukseltme/platform.sh && chmod +x /lib/upgrade/platform.sh
+      ```
 
 ---
 
@@ -68,7 +85,7 @@ Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
 - `SHA256`: `619f9483cb272f0dcfeb82c8b247e6b6446838f358b7c5d2bc5e72214a05ca59` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
-- Araç kaynak kodları: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c)
+- Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 
 ---
 

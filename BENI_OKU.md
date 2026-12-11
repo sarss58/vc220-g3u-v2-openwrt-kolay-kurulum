@@ -44,7 +44,11 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 - VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz; canlı hat hızı, SNR ve hat değerlerini **Durum → Genel Bakış** veya **Durum → xDSL** menüsünden izleyebilirsiniz.
 - **Kablosuz Ağ (Wi-Fi):** İlk açılışta güvenlik gereği 2.4 GHz (`MT7603E`) ve 5 GHz (`MT7663`) Wi-Fi kapalı gelebilir; **Ağ → Kablosuz** menüsünden ülke kodunu (`TR`), ağ adını ve şifresini belirleyerek etkinleştirebilirsiniz (2.4G / 5G ve WAN LED'leri aktiftir).
 - **Portlar & Donanım Hızlandırma:** Donanımsal PPE (HWNAT) ve `fw4` flow offload ilk açılıştan itibaren etkindir. MT7530 4-port DSA sayesinde arka `lan1`, `lan2`, `lan3` ve `wan` portları birbirinden bağımsız olarak yönetilebilir.
-- **Gelecek Güncellemeler (`sysupgrade`):** İleride yeni OpenWrt sürümlerine geçmek için LuCI (**Sistem → Yedekle / Yazılım Güncelle**) veya SSH üzerinden standart `sysupgrade` imajı yükleyebilirsiniz.
+- **Gelecek Güncellemeler ve Eski OpenWrt Sürümlerinden Yükseltme (`sysupgrade`):**
+  - **11.12.2026 ve sonrası sürümde olanlar:** Ayrı bir yükseltme dosyası gerekmez; doğrudan LuCI (**Sistem → Yedekle / Yazılım Güncelle → İmaj Yükle**) üzerinden `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını seçerek ayarlarınızı kaybetmeden yükseltebilirsiniz.
+  - **09.12.2026 veya 10.12.2026 ilk sürümünde olanlar (`Image metadata not present / Image check failed` hatası alanlar):** Eski sürümdeki `/lib/upgrade/platform.sh` ham imajı desteklemez (**"Zorla yükseltme" yapmayın**). Ayrıntılar [yukseltme/README.md](yukseltme/README.md) içindedir:
+    1. **Web Arayüzlü Otomatik Araç:** Windows'ta **`yukseltme\GUNCELLE.bat`** (veya Linux'ta `chmod +x yukseltme/guncelle.sh && ./yukseltme/guncelle.sh`) çalıştırın; eksikse Python/SSH'ı tamamlayıp tarayıcıda açar, otomatik ayar yedeği alıp yeni sürüme geçirir.
+    2. **LuCI Üzerinden Devam Etmek İçin:** Modem SSH'ında tek seferlik `wget -O /lib/upgrade/platform.sh https://raw.githubusercontent.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum/main/yukseltme/platform.sh && chmod +x /lib/upgrade/platform.sh` komutunu çalıştırın; ardından LuCI **Sistem → Yedekle / Yazılım Güncelle** ekranı imajı hatasız kabul edip ayarlarınızı koruyarak yükseltecektir.
 
 ---
 
