@@ -130,6 +130,8 @@ class UpgradeState:
         self.platform_status: str = "unknown"  # unknown | needs_update | up_to_date | missing
         self.remote_platform_sha: str = ""
         self.free_tmp_mb: float = 0.0
+        self.boot_flag: str = ""
+        self.tclinux_ro: bool = False
 
         self.backup_ok: bool = False
         self.backup_name: str = ""
@@ -215,6 +217,8 @@ class UpgradeState:
                 "platform_status": self.platform_status,
                 "remote_platform_sha": self.remote_platform_sha,
                 "free_tmp_mb": self.free_tmp_mb,
+                "boot_flag": self.boot_flag,
+                "tclinux_ro": self.tclinux_ro,
                 "backup_ok": self.backup_ok,
                 "backup_name": self.backup_name,
                 "backup_rel": self.backup_rel,
@@ -356,7 +360,13 @@ def check_modem(ip: str, password: str) -> dict[str, Any]:
         "echo '---MARK---'; "
         "df -k /tmp 2>/dev/null | awk 'NR==2{print $4}'; "
         "echo '---MARK---'; "
-        "cat /etc/openwrt_version 2>/dev/null || true"
+        "cat /etc/openwrt_version 2>/dev/null || true; "
+        "echo '---MARK---'; "
+        "cfg=$(grep '\"config\"' /proc/mtd | cut -d: -f1); "
+        "[ -n \"$cfg\" ] && dd if=\"/dev/$cfg\" bs=1 skip=524288 count=1 2>/dev/null | hexdump -v -e '1/1 \"%02x\"' || echo ''; "
+        "echo ''; "
+        "tc1=$(grep '\"tclinux\"' /proc/mtd | cut -d: -f1); "
+        "[ -n \"$tc1\" ] && [ -r \"/sys/class/mtd/$tc1/flags\" ] && cat \"/sys/class/mtd/$tc1/flags\" || echo '0x0'"
     )
     proc = run_ssh(host, password, probe_sh, timeout=15)
     if proc.returncode != 0:
@@ -393,6 +403,22 @@ def check_modem(ip: str, password: str) -> dict[str, Any]:
             free_tmp_kb = 0
     free_tmp_mb = round(free_tmp_kb / 1024.0, 1)
 
+    boot_flag = ""
+    tclinux_ro = False
+    if len(parts) > 4 and parts[4]:
+        meta_lines = [x.strip() for x in parts[4].splitlines() if x.strip()]
+        if meta_lines:
+            if meta_lines[0] == "30":
+                boot_flag = "0"
+            elif meta_lines[0] == "31":
+                boot_flag = "1"
+        if len(meta_lines) > 1:
+            try:
+                tc_flags = int(meta_lines[1], 16)
+                tclinux_ro = (tc_flags & 0x400) == 0
+            except ValueError:
+                tclinux_ro = False
+
     if board_name and board_name != "tplink,vc220-g3u-v2":
         msg = f"Bağlanan cihaz VC220-G3u v2 değil ({board_name} / {model}). Güvenlik için işlem durduruldu."
         with STATE.lock:
@@ -419,13 +445,16 @@ def check_modem(ip: str, password: str) -> dict[str, Any]:
         STATE.remote_platform_sha = remote_plat_sha
         STATE.platform_status = plat_status
         STATE.free_tmp_mb = free_tmp_mb
+        STATE.boot_flag = boot_flag
+        STATE.tclinux_ro = tclinux_ro
         STATE.phase = "idle"
         STATE.wait_msg = ""
         STATE.error_msg = ""
 
     STATE.log(
         f"Bağlandı: {STATE.model} | Çekirdek: {STATE.kernel} | Sürüm: {STATE.revision} | "
-        f"/tmp boş: {free_tmp_mb:.1f} MB | platform.sh: {plat_status}"
+        f"/tmp boş: {free_tmp_mb:.1f} MB | boot_flag={boot_flag or '?'} | "
+        f"tclinux_ro={tclinux_ro} | platform.sh: {plat_status}"
     )
     return STATE.snapshot()
 
@@ -691,12 +720,13 @@ def _run_upgrade_worker(host: str, password: str, preserve_config: bool) -> None
                 STATE.phase = "done"
                 STATE.progress = 98
                 STATE.wait_msg = (
-                    f"Yükseltme komutu tamamlandı ancak {host} HTTP yanıtı henüz alınamadı. "
-                    "Modem farklı bir LAN IP ile açılmış olabilir veya 30 sn içinde gelecektir."
+                    f"Flashlama komutu gönderildi ancak {REBOOT_TIMEOUT_SEC} sn içinde {host} üzerinden LuCI yanıtı alınamadı. "
+                    "Modem farklı bir LAN IP'ye geçmiş olabilir veya eski sürüm çekirdeği flashlama sonrası yeniden başlatmada (reboot -f) takılı kalmış olabilir: "
+                    "toplam ~3 dakika bekledikten sonra modemin fişini çekip tekrar takın; yeni OpenWrt 6.18.39 sürümüyle ayarlarınız korunarak açılacaktır."
                 )
                 STATE.modem_ready_url = f"http://{host}/"
             STATE.log(
-                f"UYARI: Flashlama gönderildi ancak {REBOOT_TIMEOUT_SEC} sn içinde {host} üzerinden LuCI yanıtı doğrulanamadı."
+                f"UYARI: {REBOOT_TIMEOUT_SEC} sn içinde {host} LuCI yanıtı gelmedi. Eski sürümde reboot -f takıldıysa fiş çek-tak ile yeni sürümden açılır."
             )
     except Exception as exc:
         msg = str(exc)
@@ -1037,10 +1067,18 @@ function render(s) {
     } else if (s.platform_status === 'up_to_date') {
       platMsg = '<br><b>Yükseltme Denetleyici (<code>platform.sh</code>):</b> Zaten güncel. İsterseniz buradan tek tıkla yeniden yazabilir veya LuCI\'den yükleyebilirsiniz.';
     }
+    let bootMsg = '';
+    if (s.boot_flag === '0') {
+      bootMsg = s.tclinux_ro
+        ? '<br><b>Kurulum Tipi:</b> Klasik Kurulum (<code>boot_flag=0</code>, <code>tclinux</code> salt okunur) — Adım 3\'te güvenli olarak yazılabilir <code>tclinux_2</code> yuvasına geçilip <code>boot_flag=1</code> yapılacak; ayarlarınız korunur.'
+        : '<br><b>Kurulum Tipi:</b> Klasik Kurulum (<code>boot_flag=0</code>).';
+    } else if (s.boot_flag === '1') {
+      bootMsg = '<br><b>Kurulum Tipi:</b> Dual-Boot (<code>boot_flag=1</code>, <code>tclinux_2</code> yazılabilir).';
+    }
     const lowRam = (s.free_tmp_mb > 0 && s.free_tmp_mb < 18)
       ? `<br><span style="color:#fca5a5"><b>Uyarı:</b> /tmp boş alanı düşük (${s.free_tmp_mb} MB). Yükseltme öncesi modemi yeniden başlatmanız önerilir.</span>`
       : '';
-    $('res_check').innerHTML = `<div class="alert ok"><b>Modem Doğrulandı:</b> ${esc(s.model)} (<code>${esc(s.board_name)}</code>) | Çekirdek: <code>${esc(s.kernel)}</code> | Sürüm: <code>${esc(s.revision)}</code> | /tmp boş: <b>${s.free_tmp_mb} MB</b>${platMsg}${lowRam}</div>`;
+    $('res_check').innerHTML = `<div class="alert ok"><b>Modem Doğrulandı:</b> ${esc(s.model)} (<code>${esc(s.board_name)}</code>) | Çekirdek: <code>${esc(s.kernel)}</code> | Sürüm: <code>${esc(s.revision)}</code> | /tmp boş: <b>${s.free_tmp_mb} MB</b>${bootMsg}${platMsg}${lowRam}</div>`;
   }
 
   if (s.backup_ok) {

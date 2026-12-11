@@ -5,7 +5,7 @@
 Bu klasör, modeminize daha önce **OpenWrt 6.18.39'un ilk topluluk sürümlerini (`09.12.2026` veya `10.12.2026`)** kurduysanız, **PPPoE, Wi-Fi ve diğer ayarlarınızı kaybetmeden** güncel sürüme geçebilmeniz için hazırlanmıştır.
 
 - **İlk kez OpenWrt kuracaksanız (modeminiz hâlâ orijinal TP-Link yazılımındaysa):** Bu klasörü kullanmanıza gerek yoktur; ana dizindeki `BASLAT.bat` / `baslat.sh` ile kurulum yapın.
-- **Zaten `11.12.2026` (`619f9483...` veya `1a25dd6d...`) sürümündeyseniz:** Bu klasöre gerek yoktur; **LuCI → Sistem → Yedekle / Yazılım Güncelle** sayfasından doğrudan `../imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını seçip güncelleyebilirsiniz.
+- **Zaten `11.12.2026` (`Dual-Boot` / `fa09302c...`, `619f9483...` veya `1a25dd6d...`) sürümündeyseniz:** Bu klasöre gerek yoktur; **LuCI → Sistem → Yedekle / Yazılım Güncelle** sayfasından doğrudan `../imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını seçip güncelleyebilirsiniz. *(Not: Önceki sürümlerde **Klasik Kurulum (`boot_flag=0`)** yaptıysanız, `tclinux` bölümü salt okunur olduğu için yeni `yukseltme/` aracı çekirdeği yazılabilir `tclinux_2` yuvasına taşıyıp `boot_flag=1` yapar; sonraki tüm güncellemeler LuCI'den sorunsuz çalışır.)*
 
 ---
 

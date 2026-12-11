@@ -27,6 +27,10 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
+### 11.12.2026 (Yükseltme & Klasik Kurulum Güncellemesi) — `yukseltme/` Web Arayüzü ve Salt Okunur `tclinux` Çözümü
+- **Klasik Kurulum (`boot_flag=0`) `tclinux` Salt Okunur Düzeltmesi:** İlk sürümlerde Klasik kurulumla kurulan modemlerde `tclinux` (`mtd4`) çekirdek DTS'inde salt okunur (`read-only`) kaldığı için `sysupgrade` yarıda kesiliyordu. Güncellenen `platform.sh` (ve yeni imaj içine eklenen kalıcı denetleyici), `tclinux` salt okunur olduğunda çekirdeği otomatik olarak yazılabilir `tclinux_2` (`mtd5`) yuvasına ve rootfs'i `ubi` (`mtd6`) üzerine yazıp `boot_flag` değerini `0 → 1` geçirir; tüm PPPoE/Wi-Fi ayarları korunur ve sonraki güncellemeler LuCI'den sorunsuz devam eder.
+- **Web Arayüzlü Güvenli Yükseltme Aracı (`yukseltme/GUNCELLE.bat` / `guncelle.sh`):** Eski sürümlerden (`09.12` / `10.12`) yükseltme için tarayıcıdan modem IP + `root` şifresi girişi, otomatik ayar yedeği alma ve canlı yeniden başlama takibi sunan [yukseltme/guncelle_web.py](yukseltme/guncelle_web.py) eklendi.
+
 ### 11.12.2026 (Araç Güvenlik Güncellemesi) — `210129` Engeli, `:8090` Teşhisi & Slot 0 Koruması
 - **Eski `210129` Sürüm Tespiti ve Engeli:** Klasik DES anahtarıyla (`478da50bf9e3d2cf`) şifreli `210129` (`conf.bin` ve canlı çekirdek) sürümleri tanınarak Adım 1'de güvenli şekilde engellendi; `X_TP_IsManufacture` kaynaklı arayüz/buton kilitlenme riski kapatıldı.
 - **`SLAVE -> MASTER` Yedek & Slot 0 Tarih Koruması:** 2. slottan (`SLAVE`) açılmış modemlerde önce Adım 3 tam yedeği zorunlu kılındı; Slot 0 (`mtd5`) SquashFS tarihi `2023` öncesi (`210129` gibi) ise `mtd2` ayar çakışmasını önlemek için otomatik Slot 0 geçişi engellendi.
@@ -84,7 +88,7 @@ Ayrıntılı adım adım kılavuz, eski OpenWrt sürümlerinden yükseltme ve st
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `619f9483cb272f0dcfeb82c8b247e6b6446838f358b7c5d2bc5e72214a05ca59` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `fa09302ce9ea7c4d9da052bb4d730641a67d4505ef27f8787839d53f8fc6a03d` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 
 ---

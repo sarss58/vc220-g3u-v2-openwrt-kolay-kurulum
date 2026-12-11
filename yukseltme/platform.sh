@@ -34,8 +34,13 @@ vc220_is_raw_image() {
 }
 
 vc220_active_kern_part() {
-	local cfg_mtd flag
-	cfg_mtd=$(find_mtd_part "config")
+	local idx cfg_mtd flag
+	idx=$(find_mtd_index "config")
+	if [ -n "$idx" ] && [ -r "/dev/mtd${idx}" ]; then
+		cfg_mtd="/dev/mtd${idx}"
+	else
+		cfg_mtd=$(find_mtd_part "config")
+	fi
 	if [ -n "$cfg_mtd" ]; then
 		flag=$(dd if="$cfg_mtd" bs=1 skip=524288 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
 		if [ "$flag" = "30" ]; then
@@ -44,6 +49,67 @@ vc220_active_kern_part() {
 		fi
 	fi
 	echo "tclinux_2"
+}
+
+vc220_mtd_is_writable() {
+	local idx flags
+	idx=$(find_mtd_index "$1")
+	[ -n "$idx" ] || return 1
+	[ -r "/sys/class/mtd/mtd${idx}/flags" ] || return 1
+	flags=$(cat "/sys/class/mtd/mtd${idx}/flags" 2>/dev/null)
+	[ -n "$flags" ] && [ $((flags & 0x400)) -ne 0 ]
+}
+
+vc220_set_bootflag_1() {
+	local idx cfg_mtd blk_sz=131072 old_flag want_md5 got_md5
+	idx=$(find_mtd_index "config")
+	[ -n "$idx" ] || return 1
+	cfg_mtd="/dev/mtd${idx}"
+	[ -c "$cfg_mtd" ] || return 1
+	command -v flash_erase >/dev/null 2>&1 || return 1
+	command -v nandwrite >/dev/null 2>&1 || return 1
+
+	dd if="$cfg_mtd" bs="$blk_sz" skip=4 count=1 of=/tmp/vc220_bf_old.bin 2>/dev/null || return 1
+	[ "$(wc -c < /tmp/vc220_bf_old.bin 2>/dev/null)" -eq "$blk_sz" ] || {
+		rm -f /tmp/vc220_bf_old.bin
+		return 1
+	}
+
+	old_flag=$(dd if=/tmp/vc220_bf_old.bin bs=1 count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"')
+	if [ "$old_flag" = "31" ]; then
+		rm -f /tmp/vc220_bf_old.bin
+		return 0
+	fi
+	[ "$old_flag" = "30" ] || {
+		rm -f /tmp/vc220_bf_old.bin
+		return 1
+	}
+
+	printf '1' > /tmp/vc220_bf_new.bin || return 1
+	dd if=/tmp/vc220_bf_old.bin bs=1 skip=1 >> /tmp/vc220_bf_new.bin 2>/dev/null || {
+		rm -f /tmp/vc220_bf_old.bin /tmp/vc220_bf_new.bin
+		return 1
+	}
+	[ "$(wc -c < /tmp/vc220_bf_new.bin 2>/dev/null)" -eq "$blk_sz" ] || {
+		rm -f /tmp/vc220_bf_old.bin /tmp/vc220_bf_new.bin
+		return 1
+	}
+
+	flash_erase "$cfg_mtd" 524288 1 >/dev/null || {
+		rm -f /tmp/vc220_bf_old.bin /tmp/vc220_bf_new.bin
+		return 1
+	}
+	nandwrite -p -s 524288 "$cfg_mtd" /tmp/vc220_bf_new.bin >/dev/null || {
+		rm -f /tmp/vc220_bf_old.bin /tmp/vc220_bf_new.bin
+		return 1
+	}
+	sync
+	want_md5=$(md5sum /tmp/vc220_bf_new.bin | awk '{print $1}')
+	got_md5=$(dd if="$cfg_mtd" bs="$blk_sz" skip=4 count=1 2>/dev/null | md5sum | awk '{print $1}')
+	rm -f /tmp/vc220_bf_old.bin /tmp/vc220_bf_new.bin
+	[ -n "$want_md5" ] && [ "$want_md5" = "$got_md5" ] || return 1
+	echo "boot_flag migrated 0 -> 1"
+	return 0
 }
 
 vc220_refresh_ubi_nodes() {
@@ -122,6 +188,17 @@ platform_do_upgrade() {
 		CI_UBIPART="ubi"
 		if vc220_is_raw_image "$1"; then
 			local kern_part=$(vc220_active_kern_part)
+			local need_bootflag_1=0
+			if [ "$kern_part" = "tclinux" ] && ! vc220_mtd_is_writable "tclinux"; then
+				if vc220_mtd_is_writable "tclinux_2" && vc220_mtd_is_writable "config"; then
+					echo "tclinux is read-only (Klasik boot_flag=0); migrating kernel to tclinux_2 and boot_flag to 1..."
+					kern_part="tclinux_2"
+					need_bootflag_1=1
+				else
+					echo "tclinux is read-only and fallback tclinux_2/config is not writable"
+					nand_do_upgrade_failed
+				fi
+			fi
 			VC220_UBI_PEBS=$(vc220_ubi_peb_count "$1")
 			export VC220_UBI_PEBS
 			echo "Upgrading kernel on $kern_part (0x420000 bytes, UBI PEBs=${VC220_UBI_PEBS:-all})..."
@@ -142,6 +219,9 @@ platform_do_upgrade() {
 			done
 			if nand_do_flash_file "$1" "vc220_ubi_cat"; then
 				vc220_restore_config || true
+				if [ "$need_bootflag_1" -eq 1 ]; then
+					vc220_set_bootflag_1 || nand_do_upgrade_failed
+				fi
 				nand_do_upgrade_success
 			fi
 			nand_do_upgrade_failed
