@@ -38,7 +38,7 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 - Modem ~60–90 saniye içinde OpenWrt ile açılır:
   - Web arayüzü (Türkçe LuCI): **`http://192.168.1.1`** (kullanıcı: `root`, şifre yok — ilk girişte hemen şifre koyun!)
   - SSH: `ssh root@192.168.1.1`
-- VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz.
+- VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz; canlı hat hızı, SNR ve hat değerlerini **Durum → Genel Bakış** veya **Durum → xDSL** menüsünden izleyebilirsiniz.
 - **Kablosuz Ağ (Wi-Fi):** İlk açılışta güvenlik gereği 2.4 GHz (`MT7603E`) ve 5 GHz (`MT7663`) Wi-Fi kapalı gelebilir; **Ağ → Kablosuz** menüsünden ülke kodunu (`TR`), ağ adını ve şifresini belirleyerek etkinleştirebilirsiniz (2.4G / 5G ve WAN LED'leri aktiftir).
 - **Portlar & Donanım Hızlandırma:** Donanımsal PPE (HWNAT) ve `fw4` flow offload ilk açılıştan itibaren etkindir. MT7530 4-port DSA sayesinde arka `lan1`, `lan2`, `lan3` ve `wan` portları birbirinden bağımsız olarak yönetilebilir.
 - **Gelecek Güncellemeler (`sysupgrade`):** İleride yeni OpenWrt sürümlerine geçmek için LuCI (**Sistem → Yedekle / Yazılım Güncelle**) veya SSH üzerinden standart `sysupgrade` imajı yükleyebilirsiniz.
@@ -58,7 +58,8 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 
 ## Son Güncellemeler ve Düzeltmeler (11.12.2026)
 
-- **Ayarları Koruyan Kalıcı Güncelleme (`sysupgrade`):** Artık sonraki OpenWrt güncellemelerinde internet (PPPoE), Wi-Fi ve sistem ayarlarınız silinmeden otomatik olarak korunur.
+- **Web Arayüzünde Canlı DSL Hat Değerleri:** **Durum → Genel Bakış** ve **Durum → xDSL** sayfalarında hat durumu, indirme/yükleme hızı, ulaşılabilir hız, SNR, hat zayıflaması, gecikme ve hata sayaçlarının canlı olarak izlenmesi eklendi.
+- **Ayarları Koruyan Kalıcı Güncelleme (`sysupgrade`):** Artık sonraki OpenWrt güncellemelerinde internet (PPPoE), Wi-Fi ve sistem ayarlarınız silinmeden otomatik olarak korunur; güncelleme sırasındaki olası disk kilidi takılması giderildi.
 - **Kilitlenme ve Donma Koruması:** Uzun süreli kullanımda veya yoğun trafikte modemde yaşanabilen donmalara karşı sistem ve bellek yönetimi iyileştirildi; olası bir kilitlenmede kendini ~30 saniyede otomatik yeniden başlatarak kurtaran koruma (`watchdog`) eklendi.
 - **VDSL2 & İnternet LED İyileştirmesi:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya modem AP modunda kullanıldığında kırmızı WAN LED'inin doğru durumda kalması sağlandı.
 - **Wi-Fi (2.4G / 5G) ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası oluşan bağlantı sorunu ve LED yanma modu düzeltildi.

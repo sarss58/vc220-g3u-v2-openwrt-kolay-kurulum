@@ -25,6 +25,10 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
+### 11.12.2026 (Güncelleme) — Web Arayüzünde Canlı DSL Hat Değerleri & Güncelleme İyileştirmesi
+- **Web Arayüzünde Canlı DSL (VDSL2/ADSL) Değerleri:** OpenWrt arayüzünde **Durum → Genel Bakış** ve **Durum → xDSL** sayfalarına canlı hat bilgileri eklendi (hat durumu, hız, ulaşılabilir maksimum hız, gürültü marjı / SNR, hat zayıflaması, gecikme ve hata sayaçları).
+- **Daha Güvenilir Yazılım Güncellemesi (`sysupgrade`):** Güncelleme sırasında nadiren disk kilidi nedeniyle işlemin yarıda kalmasına yol açabilen takılma sorunu giderildi.
+
 ### 11.12.2026 — Kalıcı `sysupgrade`, Kararlılık ve Wi-Fi/LED Düzeltmeleri
 - **Ayarları Koruyan Kalıcı `sysupgrade`:** Sonraki yazılım güncellemelerinde PPPoE, Wi-Fi ve tüm cihaz ayarlarının silinmeden otomatik olarak korunması sağlandı.
 - **Uzun Süreli Kararlılık ve Donma Koruması:** Yoğun yük altında yaşanabilen donma ve kilitlenmelere karşı bellek ve sistem zamanlayıcı iyileştirmeleri yapıldı; olası bir kilitlenmede modemi ~30 saniye içinde otomatik yeniden başlatıp toparlayan koruma (`watchdog`) eklendi.
@@ -56,7 +60,7 @@ Ayrıntılı adım adım kılavuz ve stok yazılıma dönüş komutları için [
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `1a25dd6dfa4f72d4f99ceffb20340341028cfaa25f7241d8f663950cc2de489f` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `619f9483cb272f0dcfeb82c8b247e6b6446838f358b7c5d2bc5e72214a05ca59` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c)
 
 ---
