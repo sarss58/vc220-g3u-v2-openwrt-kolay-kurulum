@@ -8,6 +8,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 > - 🚀 **Yeni Birleşik Kurulum Klasörü:** **[`tum_surumler_uartsiz/`](tum_surumler_uartsiz/README.md)** *(veya ana klasördeki [BASLAT.bat](BASLAT.bat) / [baslat.sh](baslat.sh))*.
 > - 🛡️ **Neden `conf.bin` Kaldırıldı?** Eski `conf.bin` yöntemi (`_arsiv_eski_yontem/` altında arşivlenmiştir) `260605`'te AES şifreli ve `210129`'da arayüz/tuş kilitleme riskine sahipti. Yeni UART'sız yöntem `conf.bin` düzenlemeden yalnızca Ethernet kablosu (`ETH` + `4/WAN` yerel TR-069) üzerinden çalışır ve `SLAVE (Slot 1)` açılışlı modemlerde kurulum öncesi **Adım 3.5 (Slot 0 Eşitleme)** ile eski yuvaya düşme sorununu tamamen önler.
 > - ✅ **Donanım:** `VC220-G3u v2 00000001` (EcoNet EN751221, 128 MB RAM / 128 MB NAND)
+> - 🛠️ **Açık Kaynak Derleme Deposu:** Kendi paketlerini eklemek, sürücüleri incelemek veya imajı sıfırdan derlemek isteyen geliştiriciler için → **[`vc220-g3u-v2-openwrt-acik-kaynak-derleme`](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 
 ---
 
@@ -100,6 +101,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
 - `SHA256`: `477d4e17b3fcaf0458918c43ac4421614f88983ff13f0ed07beba00e1860826d` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
+- Açık kaynak OpenWrt 6.18.39 derleme yamaları, DTS, sürücüler ve tek komutlu derleme betikleri: **[https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 
 ---
 

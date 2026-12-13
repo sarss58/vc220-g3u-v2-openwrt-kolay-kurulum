@@ -14,6 +14,7 @@ Kuruluma başlamadan önce modeminizin arayüzünden **Sistem Araçları → Cih
   - `VC220-G3u-v2.0_230301`
   - `VC220-G3u-v2.0_210129` *(`conf.bin` gerekmeden güvenli Base64 + yerel TR-069 yolu ile)*
 - ✅ **Donanım Versiyonu:** `VC220-G3u v2 00000001`
+- 🛠️ **Açık Kaynak Derleme Deposu:** İmajı sıfırdan derlemek veya özelleştirmek için → **[`vc220-g3u-v2-openwrt-acik-kaynak-derleme`](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 - ℹ️ Eski `conf.bin` (`kolay_kur.py`) ve ilk `26_uartsiz` araçları [`_arsiv_eski_yontem/`](_arsiv_eski_yontem/README.md) altına arşivlenmiştir.
 
 ---
