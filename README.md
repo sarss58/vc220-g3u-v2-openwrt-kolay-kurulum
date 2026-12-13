@@ -3,22 +3,22 @@
 Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olmadan** yalnızca Ethernet kablosu üzerinden **OpenWrt 6.18.39** kurmak için hazırlanmış izole topluluk aracını ve sıfırdan derlenmiş temiz imajı içerir.
 
 > [!IMPORTANT]
-> **Sürüm Uyumluluğu (Okumadan Başlamayın!)**
-> - ✅ **`VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`:** Ana klasördeki araçla ([BASLAT.bat](BASLAT.bat) / [kolay_kur.py](kolay_kur.py)) doğrudan kurulur.
-> - ✅ **`VC220-G3u-v2.0_260605` (TR-069 Güncellemeli Sürüm):** Aynı depo içindeki **[`26_uartsiz/`](26_uartsiz/README.md)** klasöründe bulunan özel UART'sız kurulum aracıyla ([26_uartsiz/BASLAT.bat](26_uartsiz/BASLAT.bat) / [26_uartsiz/kolay_kur_26.py](26_uartsiz/kolay_kur_26.py)) kurulur *(canlı cihazda test edilip doğrulanmıştır)*.
-> - ⛔ **ENGELLİ (`VC220-G3u-v2.0_210129` ve `230301` öncesi):** Klasik şifreleme/ayar yapısı nedeniyle `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için araç işlemi güvenlik gereği durdurur.
+> **Tek Araç ile Tüm Stok Sürümler Desteklenir (`210129`, `230301`, `241120`, `260605`)!**
+> - ✅ **Desteklenen Tüm Stok Sürümler:** `VC220-G3u-v2.0_210129`, `VC220-G3u-v2.0_230301`, `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_260605`
+> - 🚀 **Yeni Birleşik Kurulum Klasörü:** **[`tum_surumler_uartsiz/`](tum_surumler_uartsiz/README.md)** *(veya ana klasördeki [BASLAT.bat](BASLAT.bat) / [baslat.sh](baslat.sh))*.
+> - 🛡️ **Neden `conf.bin` Kaldırıldı?** Eski `conf.bin` yöntemi (`_arsiv_eski_yontem/` altında arşivlenmiştir) `260605`'te AES şifreli ve `210129`'da arayüz/tuş kilitleme riskine sahipti. Yeni UART'sız yöntem `conf.bin` düzenlemeden yalnızca Ethernet kablosu (`ETH` + `4/WAN` yerel TR-069) üzerinden çalışır ve `SLAVE (Slot 1)` açılışlı modemlerde kurulum öncesi **Adım 3.5 (Slot 0 Eşitleme)** ile eski yuvaya düşme sorununu tamamen önler.
 > - ✅ **Donanım:** `VC220-G3u v2 00000001` (EcoNet EN751221, 128 MB RAM / 128 MB NAND)
 
 ---
 
 ## Özellikler
 
-- **Sıfır dış bağımlılık:** Tek dosyada Python 3 standart kütüphanesi ([kolay_kur.py](kolay_kur.py)) — Windows & Linux uyumlu, anlaşılır Türkçe web arayüzü (`http://127.0.0.1:8080`).
-- **3 katmanlı brick koruması:** `conf.bin` sürüm denetimi → canlı çekirdek/MTD/`BOOT_SLOT` doğrulaması *(2. slottan açılmış cihazlarda tek tıkla güvenli `MASTER` geçişi)* → yazma sonrası birebir geri okuma ve SHA256 doğrulama.
-- **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
-- **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
+- **Sıfır dış bağımlılık:** Tek dosyada Python 3 standart kütüphanesi ([tum_surumler_uartsiz/kolay_kur_uartsiz.py](tum_surumler_uartsiz/kolay_kur_uartsiz.py)) — Windows & Linux uyumlu, anlaşılır Türkçe web arayüzü (`http://127.0.0.1:8080`).
+- **Otomatik ağ ve sürüm uyumu:** Geçici `10.99.99.1` IP + güvenlik duvarı kurallarını kendi yönetir (`BASLAT.bat` / `sudo ./baslat.sh`), işlem sonunda otomatik DHCP'ye döndürür. Web arayüzünden `210129` (Base64 + yerel TR-069) ve `230301`/`241120`/`260605` (RSA + Option 43) profillerini otomatik algılar.
+- **`SLAVE (Slot 1)` Slot 0 Eşitleme Koruması:** Modem 2. yuvadan (`SLAVE`) açılmışsa kurulumdan önce **Adım 3.5** ile `Slot 1 (mtd7+mtd8)` yedeğini SHA-256 doğrulayarak `Slot 0`'a eşitler ve cihazı `MASTER` konumuna geçirir; böylece eski/uyumsuz `210129` `Slot 0` yuvasına düşme riski ortadan kalkar.
+- **Zorunlu tam modem yedeği:** Modeminizin yedekleri bilgisayara (`yedek_<tarih>/`) eksiksiz alınmadan kritik yazma adımları kilitlenir.
+- **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2` / `Slot 1`) kurulur; orijinal TP-Link yazılımınız (`Slot 0`) silinmez ve `en75_chboot factory && reboot` ile geri dönülebilir.
 - **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, donanımsal ağ hızlandırma (PPE), 4-port DSA (`lan1`..`lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB depolama, USB yazıcı sunucusu (`p910nd` / `kmod-usb-printer` + LuCI arayüzü) ve ayarları koruyan kalıcı `sysupgrade` desteğini içerir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
-- **`260605` (TR-069) sürüm desteği eklendi:** [26_uartsiz/](26_uartsiz/README.md) klasöründeki bağımsız araçla UART olmadan, yalnızca Ethernet kablosu üzerinden Dual-Boot OpenWrt kurulabilir.
 
 ---
 
@@ -26,7 +26,13 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
-### 13.12.2026 (`260605` Desteği) — UART'sız TR-069 Kurulum Aracı (`26_uartsiz/`)
+### 13.12.2026 (Birleşik Sürüm) — Tüm Sürümler İçin UART'sız Araç (`tum_surumler_uartsiz/`) & Eski Yöntemlerin Arşivlenmesi
+- **Tüm Stok Sürümler (`210129`, `230301`, `241120`, `260605`) Tek Araçta Birleştirildi:** Canlı testlerden geçmiş `26_uartsiz` mimarisi temel alınarak [tum_surumler_uartsiz/](tum_surumler_uartsiz/README.md) klasörü oluşturuldu ([kolay_kur_uartsiz.py](tum_surumler_uartsiz/kolay_kur_uartsiz.py)).
+- **`210129` Tam Desteği (sıfır `conf.bin` riski):** Klasik Base64 girişi, `autoEnable` içermeyen `SYS_MODE` uyumu, `EWAN_MANAGEMENT` (`enable=1`), yerel TR-069 URL (`/cgi?2`) + yerel DNS (`UDP 53`) / HTTP (`TCP 80`) yönlendirmesi eklendi; böylece `210129` kullanıcıları da arayüz/tuş kilitleme riski olmadan kurulum yapabilir.
+- **`SLAVE` (`Slot 1`) Slot 0 Eşitleme Koruması (`Adım 3.5`):** Modem 2. yuvadan açılmışsa (örneğin `Slot 0 = 210129`, `Slot 1 = 230301+`), araç kurulum öncesi `Slot 1 (mtd7+mtd8)` yedeğini SHA-256 doğrulayarak `Slot 0`'a kopyalar, `bootflag=0` yapar ve modemi sağlıklı `MASTER` yuvaya geçirir; eski kilitli yuvaya düşme sorunu tamamen kapatılmıştır.
+- **Arşivleme:** Eski `conf.bin` kurulum aracı (`kolay_kur.py`) ve ilk `26_uartsiz` sürümü [_arsiv_eski_yontem/](_arsiv_eski_yontem/README.md) klasörüne kaldırıldı.
+
+### 13.12.2026 (`260605` Desteği) — İlk UART'sız TR-069 Kurulum Aracı (`26_uartsiz` → Arşivlendi)
 - **`260605` Sürümü İçin Tam Otomatik UART'sız Kurulum Eklendi:** AES-128-CBC `conf.bin` ve kapalı Telnet koruması içeren `260605` stok sürümü için [26_uartsiz/](26_uartsiz/README.md) klasörü eklendi ([kolay_kur_26.py](26_uartsiz/kolay_kur_26.py), [BASLAT.bat](26_uartsiz/BASLAT.bat), [baslat.sh](26_uartsiz/baslat.sh)).
 - **Nasıl Çalışır:** Araç normal Web arayüzü oturumuyla modemi `ETH` moduna (`4/WAN` = `EWAN_MANAGEMENT`) geçirir, geçici yerel ağ (`10.99.99.1`) + güvenlik duvarı izinlerini otomatik açıp DHCP Option 43 / yerel TR-069 üzerinden erişim sağlar, `mtd0..mtd5` yedeğini bilgisayara alır ve OpenWrt 6.18.39'u Dual-Boot olarak `Slot 1` (`mtd7+mtd8`) üzerine kurduktan sonra ağ ayarlarını otomatik olarak DHCP'ye döndürür.
 
@@ -59,20 +65,16 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 ---
 
-## Hızlı Başlangıç
+## Hızlı Başlangıç (Tüm Sürümler: `210129` – `260605`)
 
-- **Modeminiz `230301` veya `241120` sürümündeyse:**
-  1. Bilgisayarınızı modemin sarı LAN portlarından birine **Ethernet kablosuyla** bağlayın.
-  2. Ana klasörde aracı başlatın:
-     - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 yoksa otomatik kurar).
-     - **Linux:**
-       ```bash
-       chmod +x baslat.sh && ./baslat.sh
-       ```
-  3. Tarayıcıda açılan sayfada (`http://127.0.0.1:8080`) sırasıyla **Adım 1 → 4** yönergelerini izleyin. Ayrıntılar için [BENI_OKU.md](BENI_OKU.md) dosyasına bakın.
-
-- **Modeminiz `260605` (TR-069 güncellemeli) sürümündeyse:**
-  - Doğrudan **[`26_uartsiz/`](26_uartsiz/README.md)** klasörüne girin, Windows'ta `26_uartsiz/BASLAT.bat` (Linux'ta `sudo ./26_uartsiz/baslat.sh`) çalıştırın ve **[26_uartsiz/README.md](26_uartsiz/README.md)** adımlarını izleyin *(ana klasördeki `kolay_kur.py` güvenlik gereği `260605` sürümünü engellemeye devam eder)*.
+1. Bilgisayarınızı modemin sarı **LAN1** portuna Ethernet kablosuyla bağlayın.
+2. Kök dizindeki veya **[`tum_surumler_uartsiz/`](tum_surumler_uartsiz/README.md)** klasöründeki başlatıcıyı çalıştırın:
+   - **Windows:** `BASLAT.bat` *(veya `tum_surumler_uartsiz\BASLAT.bat`)* dosyasına çift tıklayın *(Yönetici İzni penceresinde Evet deyin; Python 3 yoksa otomatik kurulur)*.
+   - **Linux:**
+     ```bash
+     chmod +x baslat.sh && sudo ./baslat.sh
+     ```
+3. Tarayıcıda açılan sayfada (`http://127.0.0.1:8080`) **Adım 1 → 4** *(modem `SLAVE` moddaysa otomatik açılan **Adım 3.5** dahil)* yönergelerini izleyin. Ayrıntılar için [tum_surumler_uartsiz/README.md](tum_surumler_uartsiz/README.md) ve [BENI_OKU.md](BENI_OKU.md) dosyalarına bakın.
 
 ---
 

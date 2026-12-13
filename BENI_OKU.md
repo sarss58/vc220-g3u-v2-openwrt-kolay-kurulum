@@ -4,36 +4,34 @@ Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem aras
 
 ---
 
-## ⚠️ ÇOK ÖNEMLİ: Uyumluluk & Sürüm Uyarısı
+## ✅ Sürüm Uyumluluğu (Tüm Stok Sürümler Desteklenir)
 
-Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Cihaz Bilgisi** ekranından **Yazılım Versiyonu** satırını kontrol edin:
+Kuruluma başlamadan önce modeminizin arayüzünden **Sistem Araçları → Cihaz Bilgisi** ekranından **Yazılım Versiyonu** satırını kontrol edebilirsiniz:
 
-- ✅ **Ana Araç (`kolay_kur.py`) İle Uyumlu Sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
-- ✅ **`VC220-G3u-v2.0_260605` (TR-069 Güncellemeli Sürüm):**
-  - Bu sürüm için bu ana araç yerine aynı depo içindeki **[`26_uartsiz/`](26_uartsiz/README.md)** klasöründeki özel aracı (`26_uartsiz/BASLAT.bat` / `26_uartsiz/kolay_kur_26.py`) kullanın!
-  - Ana `kolay_kur.py` aracı `260605` üzerinde yanlışlıkla `conf.bin` yüklenmesini önlemek için işlemi durdurmaya devam eder.
-- ⛔ **ENGELLİ (`VC220-G3u-v2.0_210129` ve `230301` öncesi eski sürümler):**
-  - `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için desteklenmez; kurulum aracı bu sürümleri otomatik tespit edip işlemi durdurur.
+- ✅ **Birleşik UART'sız Araç (`tum_surumler_uartsiz/`) İle Uyumlu Sürümler:**
+  - `VC220-G3u-v2.0_260605` *(canlı cihazda test edilip doğrulanmıştır)*
+  - `VC220-G3u-v2.0_241120`
+  - `VC220-G3u-v2.0_230301`
+  - `VC220-G3u-v2.0_210129` *(`conf.bin` gerekmeden güvenli Base64 + yerel TR-069 yolu ile)*
 - ✅ **Donanım Versiyonu:** `VC220-G3u v2 00000001`
+- ℹ️ Eski `conf.bin` (`kolay_kur.py`) ve ilk `26_uartsiz` araçları [`_arsiv_eski_yontem/`](_arsiv_eski_yontem/README.md) altına arşivlenmiştir.
 
 ---
 
 ## Kurulum Adımları (Windows ve Linux)
 
-1. Bilgisayarınızı modeminizin **LAN portlarından (1, 2 veya 3)** birine Ethernet kablosuyla bağlayın (Wi-Fi yerine kablo önerilir).
-2. Aracı başlatın:
-   - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 kurulu değilse otomatik kurar).
-   - **Linux:** Terminalde `chmod +x baslat.sh && ./baslat.sh` komutunu çalıştırın.
-   - Windows Güvenlik Duvarı sorarsa **"İzin Ver"** deyin (modemin dosyaları bilgisayardan çekebilmesi için `8090` ve `8097` portları kullanılır).
-3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılacaktır. *(Modeminizin stok IP adresi `192.168.1.1` dışında ise üstteki **Gelişmiş Ağ ve Bağlantı Ayarları** bölümünden **Modem IP**'yi yazıp PC IP kutusunu boş bırakarak **Ayarları Kaydet**'e basın.)*
-4. **Adım 1 (`conf.bin`):** Modem arayüzünden indirdiğiniz `conf.bin` yedeğini seçip **"conf.bin Kontrol Et & Erişim Aç"** butonuna basın. Uyumluysa çıkan **`conf_root_shell.bin`** dosyasını indirip modem arayüzünden **Geri Yükle** ile yükleyin. Modem ~60 saniyede yeniden açılır.
-5. **Adım 2 (Canlı Kontrol):** **"Modeme Bağlan ve Uyumluluğu Kontrol Et"** butonuna basın. Araç sürümü, çekirdeği ve NAND bölüm tablosunu salt okunur denetler.
-   - Modem 2. slottan (`BOOT_SLOT=SLAVE`) çalışıyorsa araç güvenlik gereği Adım 4'ü kilitler ve Slot 0 (`mtd5`) yazılım tarihini denetler; önce **Adım 3 (Tam Yedek)** tamamlandıktan sonra **"🔄 Slot 0 (MASTER) Geçişi Yap & Yeniden Başlat"** butonu açılır *(Slot 0'da `210129` gibi 2023 öncesi eski sürüm varsa güvenlik gereği geçiş engellenir; uyumlu Slot 0'da Telnet kapalıysa Adım 1'i tekrarlayın)*.
-6. **Adım 3 (Zorunlu Yedek):** **"Tam Yedeği Bilgisayara Al (~70 MB)"** butonuna basın. Modeminizin `mtd0..mtd6` yedekleri `yedek_<MAC>/` klasörüne alınmadan kurulum açılmaz (~1 dakika); aktarım ilerlemesi ve günlüğü Adım 3 içinde canlı izlenebilir.
-7. **Adım 4 (Kurulum):**
-   - **Seçenek A — Çift Sistemli Kurulum (Dual-Boot) *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur, orijinal TP-Link yazılımınız **silinmez**.
-   - **Seçenek B — Klasik Kurulum (Tek Sistem / Ana Bölüm):** Slot 0 (`mtd4+mtd5`) üzerine yazar.
-   - **"🚀 OpenWrt 6.18.39 Kurulumunu Başlat"** butonuna basın. İşlem ~1–2 dakika sürer; yazılan her bayt geri okunup doğrulandıktan sonra modem otomatik yeniden başlar ve araç `192.168.1.1` açılışını otomatik yakalar.
+1. Bilgisayarınızı modeminizin **LAN1** portuna Ethernet kablosuyla bağlayın.
+2. Aracı başlatın (otomatik olarak `tum_surumler_uartsiz/` çalıştırılır):
+   - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Yönetici İzni ister; Python 3 kurulu değilse otomatik kurar).
+   - **Linux:** Terminalde `chmod +x baslat.sh && sudo ./baslat.sh` komutunu çalıştırın.
+3. Tarayıcınızda otomatik olarak `http://127.0.0.1:8080` açılır.
+4. **Adım 1 (Kablo LAN1'de):** Modem arayüz IP (`192.168.1.1`), kullanıcı adı (`admin`) ve gerçek arayüz şifrenizi girip **"Mevcut Durumu Kontrol Et"** → gerekiyorsa **"1. Modemi Hazırla & Yeniden Başlat"** butonuna basın (modem `ETH` moduna geçip ~45–60 sn içinde açılır).
+5. **Adım 2 (Kablo 4/WAN'da):** Modem açılınca kabloyu **LAN1**'den çıkarıp **4/WAN** portuna takın ve **"2. Kabloyu 4/WAN'a Taktım, Erişimi Aç"** butonuna basın. Bilgisayar geçici `10.99.99.1` ağına geçer ve `mtdinfo` çıktısı (`BOOT_SLOT=MASTER` / `SLAVE`) görünür.
+6. **Adım 3 (Zorunlu Yedek):** **"3. Yedeği Bilgisayara Kaydet"** butonuna basın (`yedek_<tarih>/`). Modeminizin `mtd1/mtd2/mtd3` dosyalarını kesinlikle paylaşmayın.
+7. **Adım 3.5 *(Yalnızca `SLAVE` Modda Açılır)*:** Modem 2. slottan açılmışsa kabloyu **4/WAN portundan çıkarmadan** **"3.5. Slot 0'ı Eşitle ve MASTER Yuvaya Geç"** butonuna basın. Temiz `Slot 1 (mtd7+mtd8)` yedeği `Slot 0`'a eşitlenir, `bootflag=0` olur ve cihaz `MASTER` yuvadan yeniden açılır.
+8. **Adım 4 (Dual-Boot Kurulum):** **"4. OpenWrt Kur & Başlat"** butonuna basın. OpenWrt `Slot 1` (`mtd7`) üzerine yazılır, SHA-256 ile doğrulanır, ağ/güvenlik duvarı ayarlarınız otomatik eski haline döner; kabloyu tekrar **LAN1** portuna taktığınızda `http://192.168.1.1` açılır.
+
+Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_surumler_uartsiz/README.md) dosyasına bakın.
 
 ---
 
@@ -77,11 +75,14 @@ Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Ci
 
 ## Ekran Görüntüleri
 
-### Adım 2 & 3 — Canlı Doğrulama ve 7 Bölümlü Zorunlu Yedekleme
-![Canlı doğrulama ve yedekleme](gorseller/adim2-3-yedekleme.png)
+### Adım 1 — Ağ Kartı Seçimi & `ETH` Modu Hazırlığı
+![Ağ kartı ve ETH modu](tum_surumler_uartsiz/gorseller/adim1-ag-ve-eth-hazir.jpg)
 
-### Adım 4 — Dual-Boot Kurulumu ve Otomatik Açılış Yakalama
-![Kurulum tamamlandı](gorseller/adim4-kurulum-tamam.png)
+### Adım 2 — `4/WAN` Portu ve `mtdinfo` Doğrulama
+![4/WAN ve mtdinfo](tum_surumler_uartsiz/gorseller/adim2-4wan-mtdinfo.png)
+
+### Adım 3 & 4 — Yedekleme ve Dual-Boot Kurulumu
+![Yedekleme ve kurulum](tum_surumler_uartsiz/gorseller/adim3-4-yedek-ve-kurulum.jpg)
 
 ### OpenWrt İlk Giriş (`root`, Şifresiz) ve Durum Ekranı (4-Port DSA)
 ![OpenWrt ilk giriş](gorseller/openwrt-ilk-giris.png)

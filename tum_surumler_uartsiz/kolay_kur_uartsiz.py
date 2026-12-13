@@ -1,0 +1,2032 @@
+#!/usr/bin/env python3
+"""TP-Link VC220-G3u v2 (210129 / 230301 / 241120 / 260605) — UART'siz OpenWrt 6.18.39 Kurulum Araci."""
+
+import atexit
+import base64
+import ctypes
+import hashlib
+import http.client
+import http.server
+import json
+import os
+import pathlib
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import webbrowser
+
+BASE_DIR = pathlib.Path(__file__).resolve().parent
+ARACLAR_DIR = BASE_DIR / "araclar"
+IMAJ_PATH = BASE_DIR / "imaj" / "openwrt-vc220-g3u-v2-6.18.39-topluluk.bin"
+SHA256_PATH = BASE_DIR / "imaj" / "SHA256SUMS"
+NET_BACKUP_FILE = BASE_DIR / ".net_backup.json"
+
+UI_PORT = 8080
+TR069_IP = "10.99.99.1"
+MODEM_EWAN_IP = "10.99.99.50"
+NETMASK = "255.255.255.0"
+TR069_PORT = 7547
+SHELL_PORT = 2324
+
+FW_RULE_UDP = "KK-TR069-UDP67"
+FW_RULE_TCP = "KK-TR069-TCP7547"
+FW_RULE_DNS = "KK-TR069-UDP53"
+FW_RULE_HTTP80 = "KK-TR069-TCP80"
+LEGACY_FW_RULES = ("KK26-TR069-UDP67", "KK26-TR069-TCP7547")
+
+SETUP_SCRIPT = (
+    "#!/bin/sh\n"
+    "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
+    "echo '#!/bin/sh' > /var/tmp/sh.sh\n"
+    "echo 'export PATH=/bin:/sbin:/usr/bin:/usr/sbin' >> /var/tmp/sh.sh\n"
+    "echo 'exec /bin/sh' >> /var/tmp/sh.sh\n"
+    "/bin/chmod 755 /var/tmp/sh.sh\n"
+    "/usr/bin/iptables -I INPUT 1 -p tcp --dport 2324 -j ACCEPT\n"
+    "/usr/sbin/telnetd -l /var/tmp/sh.sh -p 2324 &\n"
+    "echo TR069_SH_OK > /var/tmp/tr069_ok\n"
+).encode("ascii")
+
+
+def is_admin() -> bool:
+    if os.name == "nt":
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+    return os.geteuid() == 0
+
+
+def get_image_sha256() -> tuple[str, int]:
+    if not IMAJ_PATH.is_file():
+        raise FileNotFoundError(f"Imaj dosyasi bulunamadi: {IMAJ_PATH}")
+    want = ""
+    if SHA256_PATH.is_file():
+        for ln in SHA256_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = ln.strip().split()
+            if len(parts) >= 2 and parts[1].endswith(IMAJ_PATH.name):
+                want = parts[0].lower()
+                break
+    h = hashlib.sha256()
+    with IMAJ_PATH.open("rb") as f:
+        while True:
+            buf = f.read(131072)
+            if not buf:
+                break
+            h.update(buf)
+    actual = h.hexdigest().lower()
+    if want and actual != want:
+        raise ValueError(f"Imaj SHA256 uyusmuyor! Beklenen={want}, Bulunan={actual}")
+    return actual, IMAJ_PATH.stat().st_size
+
+
+# ============================================================================
+# 1. Durum Yonetimi
+# ============================================================================
+class AppState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.logs: list[str] = []
+        self.modem_ip = "192.168.1.1"
+        self.selected_iface = ""
+        self.net_applied = False
+        self.net_saved: dict | None = None
+        self.eth_mode_ready = False
+        self.step1_checked = False
+        self.fw_profile = ""  # "rsa" (23/24/26) | "v21-b64" (210129)
+        self.sys_mode_info: dict = {}
+        self.tr069_running = False
+        self.dhcp_ack = False
+        self.dns_hit = False
+        self.inform_ok = False
+        self.download_sent = False
+        self.script_fetched = False
+        self.transfer_complete = False
+        self.shell_ready = False
+        self.mtdinfo_out = ""
+        self.mtd_sizes: dict[int, int] = {}
+        self.dualboot_ok = False
+        self.boot_slot = ""
+        self.backup_dir: pathlib.Path | None = None
+        self.backup_done = False
+        self.backup_progress: dict[str, int] = {}
+        self.slot0_clone_done = False
+        self.slot0_clone_info: dict = {}
+        self.install_done = False
+        self.install_ok = False
+        self.openwrt_ready = False
+        self.active_job = ""  # "", "check_step1", "step1", "step2", "backup", "clone_slot0", "install", "wait_openwrt"
+        self.last_error = ""
+
+    def log(self, msg: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        line = f"[{ts}] {msg}"
+        with self.lock:
+            self.logs.append(line)
+            if len(self.logs) > 400:
+                self.logs = self.logs[-400:]
+        print(line, flush=True)
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "is_admin": is_admin(),
+                "os_name": os.name,
+                "modem_ip": self.modem_ip,
+                "selected_iface": self.selected_iface,
+                "net_applied": self.net_applied,
+                "eth_mode_ready": self.eth_mode_ready,
+                "step1_checked": self.step1_checked,
+                "fw_profile": self.fw_profile,
+                "sys_mode_info": self.sys_mode_info,
+                "tr069_running": self.tr069_running,
+                "dhcp_ack": self.dhcp_ack,
+                "dns_hit": self.dns_hit,
+                "inform_ok": self.inform_ok,
+                "download_sent": self.download_sent,
+                "script_fetched": self.script_fetched,
+                "transfer_complete": self.transfer_complete,
+                "shell_ready": self.shell_ready,
+                "mtdinfo_out": self.mtdinfo_out,
+                "mtd_sizes": self.mtd_sizes,
+                "dualboot_ok": self.dualboot_ok,
+                "boot_slot": self.boot_slot,
+                "backup_dir": str(self.backup_dir) if self.backup_dir else "",
+                "backup_done": self.backup_done,
+                "backup_progress": dict(self.backup_progress),
+                "slot0_clone_done": self.slot0_clone_done,
+                "slot0_clone_info": dict(self.slot0_clone_info),
+                "install_done": self.install_done,
+                "install_ok": self.install_ok,
+                "openwrt_ready": self.openwrt_ready,
+                "active_job": self.active_job,
+                "last_error": self.last_error,
+                "logs": list(self.logs[-120:]),
+            }
+
+
+STATE = AppState()
+
+
+# ============================================================================
+# 2. Ag ve Guvenlik Duvari Otomasyonu (Windows / Linux)
+# ============================================================================
+def _run_ps(script: str) -> tuple[int, str]:
+    cp = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    out = (cp.stdout or "") + (cp.stderr or "")
+    return cp.returncode, out.strip()
+
+
+def _run_cmd(cmd: list[str]) -> tuple[int, str]:
+    cp = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    out = (cp.stdout or "") + (cp.stderr or "")
+    return cp.returncode, out.strip()
+
+
+def list_adapters() -> list[dict]:
+    adapters: list[dict] = []
+    if os.name == "nt":
+        ps = (
+            "$ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue; "
+            "$routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue; "
+            "$res = Get-NetAdapter | ForEach-Object { "
+            "$a = $_; "
+            "$ip = $ips | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1; "
+            "$rt = $routes | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1; "
+            "[PSCustomObject]@{ "
+            "name=$a.Name; desc=$a.InterfaceDescription; status=[string]$a.Status; "
+            "virtual=[bool]$a.Virtual; "
+            "ip=if($ip){$ip.IPAddress}else{''}; prefix=if($ip){[int]$ip.PrefixLength}else{24}; "
+            "origin=if($ip){[string]$ip.PrefixOrigin}else{'Dhcp'}; "
+            "gw=if($rt){$rt.NextHop}else{''} "
+            "} }; "
+            "$res | ConvertTo-Json -Compress"
+        )
+        rc, out = _run_ps(ps)
+        if rc == 0 and out:
+            try:
+                raw = json.loads(out)
+                if isinstance(raw, dict):
+                    raw = [raw]
+                for item in raw:
+                    name = item.get("name", "")
+                    desc = item.get("desc", "")
+                    ip = item.get("ip", "")
+                    gw = item.get("gw", "")
+                    is_virt = bool(item.get("virtual")) or any(
+                        k in (name + " " + desc).lower()
+                        for k in ("vethernet", "hyper-v", "virtual", "vmware", "virtualbox", "vpn", "wireguard", "tailscale")
+                    )
+                    rec = (not is_virt) and (ip.startswith("192.168.1.") or ip == TR069_IP or ip.startswith("169.254."))
+                    other_net = bool(gw and not gw.startswith("192.168.1."))
+                    adapters.append(
+                        {
+                            "name": name,
+                            "desc": desc,
+                            "status": item.get("status", ""),
+                            "ip": ip,
+                            "prefix": item.get("prefix", 24),
+                            "origin": item.get("origin", "Dhcp"),
+                            "gw": gw,
+                            "virtual": is_virt,
+                            "apipa": ip.startswith("169.254."),
+                            "recommended": rec,
+                            "wan_warning": other_net,
+                        }
+                    )
+            except Exception:
+                pass
+    else:
+        rc, out = _run_cmd(["ip", "-j", "-4", "addr", "show"])
+        if rc == 0 and out:
+            try:
+                for it in json.loads(out):
+                    ifname = it.get("ifname", "")
+                    if ifname == "lo":
+                        continue
+                    addr_info = (it.get("addr_info") or [{}])[0]
+                    ip = addr_info.get("local", "")
+                    is_virt = any(ifname.startswith(p) for p in ("docker", "br-", "virbr", "veth", "tun", "wg"))
+                    adapters.append(
+                        {
+                            "name": ifname,
+                            "desc": ifname,
+                            "status": it.get("operstate", ""),
+                            "ip": ip,
+                            "prefix": addr_info.get("prefixlen", 24),
+                            "origin": "Manual" if ip else "Dhcp",
+                            "gw": "",
+                            "virtual": is_virt,
+                            "apipa": ip.startswith("169.254."),
+                            "recommended": (not is_virt) and (ip.startswith("192.168.1.") or ip == TR069_IP or ip.startswith("169.254.")),
+                            "wan_warning": False,
+                        }
+                    )
+            except Exception:
+                pass
+    # Onerilen karti listenin en ustune koy
+    adapters.sort(key=lambda a: (not a["recommended"], a["virtual"], a["wan_warning"], a["name"]))
+    return adapters
+
+
+def apply_temp_network(iface: str) -> None:
+    if not iface:
+        raise ValueError("Lutfen modem kablosunun bagli oldugu kablolu ag kartini secin.")
+    if not is_admin():
+        raise PermissionError(
+            "Yonetici yetkisi yok! Ustteki 'Yonetici Yetkisiyle Yeniden Baslat' butonuna tiklayin "
+            "veya sayfaki elle komutlari Yonetici PowerShell'de calistirin."
+        )
+
+    adapters = {a["name"]: a for a in list_adapters()}
+    prev = adapters.get(iface, {"name": iface, "origin": "Dhcp", "ip": "", "prefix": 24, "gw": ""})
+    backup = {
+        "os": os.name,
+        "iface": iface,
+        "origin": prev.get("origin", "Dhcp"),
+        "ip": prev.get("ip", ""),
+        "prefix": prev.get("prefix", 24),
+        "gw": prev.get("gw", ""),
+    }
+    if backup["ip"] != TR069_IP or not NET_BACKUP_FILE.is_file():
+        NET_BACKUP_FILE.write_text(json.dumps(backup, indent=2), encoding="utf-8")
+        STATE.net_saved = backup
+
+    if os.name == "nt":
+        rc, out = _run_cmd(
+            ["netsh", "interface", "ip", "set", "address", f"name={iface}", "static", TR069_IP, NETMASK]
+        )
+        if rc != 0:
+            raise RuntimeError(f"Gecici IP atanamadi ({iface}): {out}")
+        ps_fw = (
+            f"Remove-NetFirewallRule -DisplayName '{FW_RULE_UDP}' -ErrorAction SilentlyContinue; "
+            f"Remove-NetFirewallRule -DisplayName '{FW_RULE_TCP}' -ErrorAction SilentlyContinue; "
+            f"Remove-NetFirewallRule -DisplayName '{FW_RULE_DNS}' -ErrorAction SilentlyContinue; "
+            f"Remove-NetFirewallRule -DisplayName '{FW_RULE_HTTP80}' -ErrorAction SilentlyContinue; "
+            f"New-NetFirewallRule -DisplayName '{FW_RULE_UDP}' -Direction Inbound -Protocol UDP -LocalPort 67 -Action Allow | Out-Null; "
+            f"New-NetFirewallRule -DisplayName '{FW_RULE_DNS}' -Direction Inbound -Protocol UDP -LocalPort 53 -Action Allow | Out-Null; "
+            f"New-NetFirewallRule -DisplayName '{FW_RULE_HTTP80}' -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow | Out-Null; "
+            f"New-NetFirewallRule -DisplayName '{FW_RULE_TCP}' -Direction Inbound -Protocol TCP -LocalPort {TR069_PORT} -Action Allow | Out-Null"
+        )
+        rc2, out2 = _run_ps(ps_fw)
+        if rc2 != 0:
+            raise RuntimeError(f"Guvenlik duvari kurallari eklenemedi: {out2}")
+    else:
+        _run_cmd(["ip", "addr", "flush", "dev", iface])
+        rc, out = _run_cmd(["ip", "addr", "add", f"{TR069_IP}/24", "dev", iface])
+        if rc != 0:
+            raise RuntimeError(f"Gecici IP atanamadi ({iface}): {out}")
+        _run_cmd(["ip", "link", "set", iface, "up"])
+
+    # OS yeni IP'yi sokete hazirlayana kadar kisa bekleme (en fazla 5 sn)
+    for _ in range(10):
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind((TR069_IP, 0))
+            probe.close()
+            break
+        except OSError:
+            time.sleep(0.5)
+
+    STATE.net_applied = True
+    STATE.log(f"Ag hazirlandi: {iface} -> {TR069_IP}/24 (gecici UDP 53/67 & TCP 80/{TR069_PORT} izni acildi)")
+
+
+def restore_network(force_iface: str = "") -> str:
+    saved = STATE.net_saved
+    if not saved and NET_BACKUP_FILE.is_file():
+        try:
+            saved = json.loads(NET_BACKUP_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            saved = None
+    iface = force_iface or (saved or {}).get("iface", "") or STATE.selected_iface
+    if not iface:
+        return "Geri yuklenecek ag karti bulunamadi."
+
+    if os.name == "nt":
+        rm_rules = [FW_RULE_UDP, FW_RULE_TCP, FW_RULE_DNS, FW_RULE_HTTP80, *LEGACY_FW_RULES]
+        _run_ps(
+            "; ".join(
+                f"Remove-NetFirewallRule -DisplayName '{rname}' -ErrorAction SilentlyContinue"
+                for rname in rm_rules
+            )
+        )
+        origin = (saved or {}).get("origin", "Dhcp")
+        old_ip = (saved or {}).get("ip", "")
+        if origin == "Manual" and old_ip and old_ip != TR069_IP:
+            gw = (saved or {}).get("gw", "")
+            cmd = ["netsh", "interface", "ip", "set", "address", f"name={iface}", "static", old_ip, NETMASK]
+            if gw:
+                cmd.append(gw)
+            _run_cmd(cmd)
+            msg = f"{iface} onceki sabit IP ({old_ip}) ve guvenlik duvari ayarlarina donduruldu."
+        else:
+            for _ in range(3):
+                _run_ps(
+                    f"Remove-NetIPAddress -InterfaceAlias '{iface}' -IPAddress '{TR069_IP}' -Confirm:$false -ErrorAction SilentlyContinue; "
+                    f"Set-NetIPInterface -InterfaceAlias '{iface}' -Dhcp Enabled -ErrorAction SilentlyContinue"
+                )
+                _run_cmd(["netsh", "interface", "ip", "set", "address", f"name={iface}", "dhcp"])
+                _run_cmd(["netsh", "interface", "ip", "set", "dns", f"name={iface}", "dhcp"])
+                rc_chk, out_chk = _run_ps(
+                    f"(Get-NetIPInterface -InterfaceAlias '{iface}' -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp"
+                )
+                if rc_chk == 0 and "Enabled" in out_chk:
+                    break
+                time.sleep(1.0)
+            _run_cmd(["ipconfig", "/renew", iface])
+            msg = f"{iface} otomatik IP (DHCP) moduna donduruldu ve gecici guvenlik duvari kurallari kaldirildi."
+    else:
+        _run_cmd(["ip", "addr", "del", f"{TR069_IP}/24", "dev", iface])
+        _run_cmd(["ip", "addr", "flush", "dev", iface])
+        if saved and saved.get("origin") == "Manual" and saved.get("ip") and saved["ip"] != TR069_IP:
+            _run_cmd(["ip", "addr", "add", f"{saved['ip']}/{saved.get('prefix', 24)}", "dev", iface])
+        else:
+            for dh_cmd in (["nmcli", "device", "reapply", iface], ["dhclient", "-1", iface]):
+                if _run_cmd(["which", dh_cmd[0]])[0] == 0:
+                    _run_cmd(dh_cmd)
+                    break
+        msg = f"{iface} gecici {TR069_IP} adresi temizlendi ve normal ayarlara donduruldu."
+
+    STATE.net_applied = False
+    STATE.net_saved = None
+    if NET_BACKUP_FILE.is_file():
+        try:
+            NET_BACKUP_FILE.unlink()
+        except Exception:
+            pass
+    STATE.log(msg)
+    return msg
+
+
+def _cleanup_on_exit() -> None:
+    if STATE.net_applied or NET_BACKUP_FILE.is_file():
+        try:
+            restore_network()
+        except Exception:
+            pass
+
+
+atexit.register(_cleanup_on_exit)
+
+
+# ============================================================================
+# 3. TP-Link Web Arayuzu Istemcisi (SYS_MODE -> ETH + Reboot)
+# ============================================================================
+def rsa_encrypt_pkcs1_v15(text: str, nn_hex: str, ee_hex: str) -> str:
+    n = int(nn_hex, 16)
+    e = int(ee_hex, 16)
+    k = (n.bit_length() + 7) // 8
+    raw = text.encode("utf-8")
+    ps = bytes([0x41] * (k - len(raw) - 3))
+    em = b"\x00\x02" + ps + b"\x00" + raw
+    return format(pow(int.from_bytes(em, "big"), e, n), "x").zfill(k * 2)
+
+
+class TpLinkWebClient:
+    def __init__(self, host: str = "192.168.1.1") -> None:
+        self.host = host
+        self.cookies: dict[str, str] = {}
+        self.auth_mode = ""  # "rsa" | "v21-b64"
+
+    def req(self, method: str, path: str, body: bytes = b"", headers: dict | None = None) -> tuple[int, str]:
+        conn = http.client.HTTPConnection(self.host, 80, timeout=6)
+        hdrs = {
+            "Host": self.host,
+            "Referer": f"http://{self.host}/",
+            "Origin": f"http://{self.host}",
+            "User-Agent": "Mozilla/5.0",
+            "Content-Length": str(len(body)),
+        }
+        if self.cookies:
+            hdrs["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+        if headers:
+            hdrs.update(headers)
+        conn.request(method, path, body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read().decode("utf-8", "replace")
+        for k, v in resp.getheaders():
+            if k.lower() == "set-cookie":
+                part = v.split(";", 1)[0]
+                if "=" in part:
+                    ck, cv = part.split("=", 1)
+                    self.cookies[ck.strip()] = cv.strip()
+        conn.close()
+        return resp.status, data
+
+    def login(self, username: str, password: str) -> None:
+        st, parm = self.req("POST", "/cgi/getParm")
+        m_n = re.search(r'nn\s*=\s*"([0-9a-fA-F]+)"', parm) if st == 200 else None
+        m_e = re.search(r'ee\s*=\s*"([0-9a-fA-F]+)"', parm) if st == 200 else None
+        if st == 200 and m_n and m_e:
+            self.auth_mode = "rsa"
+            u_enc = rsa_encrypt_pkcs1_v15(username, m_n.group(1), m_e.group(1))
+            p_b64 = base64.b64encode(password.encode("utf-8")).decode("ascii")
+            p_enc = rsa_encrypt_pkcs1_v15(p_b64, m_n.group(1), m_e.group(1))
+            st2, res = self.req("POST", f"/cgi/login?UserName={u_enc}&Passwd={p_enc}&Action=1&LoginStatus=1")
+            if st2 != 200 or "$.ret=0" not in res:
+                st2, res = self.req("POST", f"/cgi/login?UserName={u_enc}&Passwd={p_enc}&Action=1&LoginStatus=0")
+            if st2 != 200 or "$.ret=0" not in res:
+                raise RuntimeError("Modem girisi basarisiz! Kullanici adi veya Web sifresini kontrol edin.")
+            return
+
+        if st not in (200, 404):
+            raise RuntimeError(f"Modem arayuzune ulasilamadi (HTTP {st}). Kablonun LAN1'de oldugunu kontrol edin.")
+
+        # 210129 vb. eski stok surumler: /cgi/getParm yok, Base64 + LoginStatus=0
+        self.auth_mode = "v21-b64"
+        u_b64 = urllib.parse.quote(base64.b64encode(username.encode("utf-8")).decode("ascii"), safe="")
+        p_b64 = urllib.parse.quote(base64.b64encode(password.encode("utf-8")).decode("ascii"), safe="")
+        st2, res = self.req("POST", f"/cgi/login?UserName={u_b64}&Passwd={p_b64}&Action=1&LoginStatus=0")
+        if st2 != 200 or ("$.ret=0" not in res and "[error]0" not in res):
+            st2, res = self.req("POST", f"/cgi/login?UserName={u_b64}&Passwd={p_b64}&Action=1&LoginStatus=1")
+        if st2 != 200 or ("$.ret=0" not in res and "[error]0" not in res):
+            raise RuntimeError("Modem girisi basarisiz (klasik arayuz)! Kullanici adi veya Web sifresini kontrol edin.")
+
+    def cgi(self, act: str, body: str) -> str:
+        st, res = self.req("POST", act, body=body.encode("utf-8"), headers={"Content-Type": "text/plain"})
+        if st != 200:
+            raise RuntimeError(f"Modem komut hatasi ({act}): HTTP {st}")
+        return res
+
+    def get_sys_mode(self) -> dict:
+        res = self.cgi("/cgi?1", "[SYS_MODE#0,0,0,0,0,0#0,0,0,0,0,0]0,2\r\nmode\r\nautoEnable\r\n")
+        has_auto = "[error]0" in res and "autoEnable=" in res
+        if not has_auto:
+            res = self.cgi("/cgi?1", "[SYS_MODE#0,0,0,0,0,0#0,0,0,0,0,0]0,1\r\nmode\r\n")
+        m_mode = re.search(r"^mode=(.*)$", res, re.M)
+        m_auto = re.search(r"^autoEnable=(.*)$", res, re.M)
+        return {
+            "mode": m_mode.group(1).strip() if m_mode else "",
+            "autoEnable": m_auto.group(1).strip() if m_auto else ("0" if not has_auto else ""),
+            "hasAutoEnable": has_auto,
+            "ok": "[error]0" in res,
+        }
+
+    def get_ewan_management_info(self) -> dict:
+        res = self.cgi(
+            "/cgi?5",
+            "[WAN_IP_CONN#0,0,0,0,0,0#0,0,0,0,0,0]0,4\r\nname\r\nenable\r\nX_TP_IfName\r\naddressingType\r\n",
+        )
+        cur_stack = ""
+        cur_fields: dict[str, str] = {}
+        blocks: list[tuple[str, dict[str, str]]] = []
+        for raw_ln in res.replace("\r", "\n").splitlines():
+            ln = raw_ln.strip()
+            m_hdr = re.match(r"^\[([0-9,]+)\]", ln)
+            if m_hdr:
+                if cur_stack:
+                    blocks.append((cur_stack, cur_fields))
+                cur_stack = m_hdr.group(1)
+                cur_fields = {}
+            elif "=" in ln and cur_stack:
+                k, v = ln.split("=", 1)
+                cur_fields[k.strip()] = v.strip()
+        if cur_stack:
+            blocks.append((cur_stack, cur_fields))
+        for st_id, fld in blocks:
+            if fld.get("name") == "EWAN_MANAGEMENT" and fld.get("X_TP_IfName") == "nas10_2":
+                return {"found": True, "stack": st_id, "enable": fld.get("enable", "")}
+        found_raw = "name=EWAN_MANAGEMENT" in res and "X_TP_IfName=nas10_2" in res
+        return {"found": found_raw, "stack": "", "enable": ""}
+
+    def get_ewan_management_ok(self) -> bool:
+        return bool(self.get_ewan_management_info().get("found"))
+
+    def configure_v21_tr069_and_ewan(self, ewan_info: dict | None = None) -> None:
+        if ewan_info and ewan_info.get("stack") and ewan_info.get("enable") == "0":
+            res_ew = self.cgi(
+                "/cgi?2",
+                f"[WAN_IP_CONN#{ewan_info['stack']}#0,0,0,0,0,0]0,1\r\nenable=1\r\n",
+            )
+            if "[error]0" in res_ew:
+                STATE.log("EWAN_MANAGEMENT arayuzu etkinlestirildi (enable=1).")
+        if self.auth_mode == "v21-b64":
+            acs_url = f"http://{TR069_IP}:{TR069_PORT}/acs"
+            res_cwmp = self.cgi(
+                "/cgi?2",
+                "[MANAGEMENT_SERVER#0,0,0,0,0,0#0,0,0,0,0,0]0,5\r\n"
+                "enableCWMP=1\r\n"
+                "periodicInformEnable=1\r\n"
+                "periodicInformInterval=5\r\n"
+                f"URL={acs_url}\r\n"
+                "X_TP_BoundIfName=Any_WAN\r\n",
+            )
+            if "[error]0" in res_cwmp:
+                STATE.log(f"Klasik surum (210129) icin yerel TR-069 adresi tanimlandi -> {acs_url}")
+
+    def set_eth_mode_and_reboot(self, has_auto_enable: bool = True, ewan_info: dict | None = None) -> None:
+        self.configure_v21_tr069_and_ewan(ewan_info)
+        if has_auto_enable:
+            res = self.cgi("/cgi?2", "[SYS_MODE#0,0,0,0,0,0#0,0,0,0,0,0]0,2\r\nmode=ETH\r\nautoEnable=0\r\n")
+        else:
+            res = self.cgi("/cgi?2", "[SYS_MODE#0,0,0,0,0,0#0,0,0,0,0,0]0,1\r\nmode=ETH\r\n")
+        if "[error]0" not in res:
+            raise RuntimeError(f"ETH modu ayarlanamadi: {res.strip()}")
+        self.cgi("/cgi?7", "[ACT_REBOOT#0,0,0,0,0,0#0,0,0,0,0,0]0,0\r\n")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest().lower()
+
+
+def prepare_slot1_clone_files(backup_dir: pathlib.Path) -> dict:
+    """SLAVE modemin Slot 1 (mtd7+mtd8) yedeginden Slot 0 (mtd4+mtd5) icin dogrulanmis kopya hazirlar."""
+    k_src = backup_dir / "mtd7.bin"
+    r_src = backup_dir / "mtd8.bin"
+    if not k_src.is_file() or not r_src.is_file():
+        raise RuntimeError("Slot 0 esitleme icin mtd7.bin ve mtd8.bin yedekleri gerekli (once Adim 3 yedek alin).")
+
+    k_raw = k_src.read_bytes()
+    if len(k_raw) < 0x10000 or k_raw[:4] != b"\x03\x00\x00\x03":
+        raise RuntimeError("mtd7.bin gecerli bir TP-Link cekirdek basligi (03000003) icermiyor.")
+
+    r_raw = r_src.read_bytes()
+    if len(r_raw) < 0x10000 or r_raw[:4] != b"hsqs":
+        raise RuntimeError("mtd8.bin gecerli bir SquashFS (hsqs) dosya sistemi basligi icermiyor.")
+
+    bytes_used = struct.unpack_from("<Q", r_raw, 0x28)[0]
+    if bytes_used <= 4096 or bytes_used > len(r_raw):
+        raise RuntimeError(f"mtd8.bin SquashFS boyutu gecersiz: {bytes_used} / {len(r_raw)}")
+
+    aligned_4k = (bytes_used + 4095) & ~4095
+    padded_128k = (aligned_4k + 0x1FFFF) & ~0x1FFFF
+    if padded_128k > len(r_raw):
+        padded_128k = len(r_raw)
+        aligned_4k = min(aligned_4k, padded_128k)
+
+    r_trimmed = r_raw[:aligned_4k] + (b"\xff" * (padded_128k - aligned_4k))
+
+    clone_dir = backup_dir / "_slot0_clone"
+    clone_dir.mkdir(parents=True, exist_ok=True)
+    k_out = clone_dir / "slot1_kernel.bin"
+    r_out = clone_dir / "slot1_rootfs.bin"
+    k_out.write_bytes(k_raw)
+    r_out.write_bytes(r_trimmed)
+
+    return {
+        "kernel_path": str(k_out),
+        "kernel_size": len(k_raw),
+        "kernel_sha256": _sha256_bytes(k_raw),
+        "rootfs_path": str(r_out),
+        "rootfs_bytes_used": bytes_used,
+        "rootfs_size": len(r_trimmed),
+        "rootfs_sha256": _sha256_bytes(r_trimmed),
+    }
+
+
+# ============================================================================
+# 4. TR-069 (Option 43 + DNS + ACS + Dosya/Yedek Sunucusu)
+# ============================================================================
+class TR069ProvisioningServer:
+    def __init__(self) -> None:
+        self.stop_evt = threading.Event()
+        self.dhcp_thread: threading.Thread | None = None
+        self.dns_thread: threading.Thread | None = None
+        self.http_thread: threading.Thread | None = None
+        self.http80_thread: threading.Thread | None = None
+        self.httpd: http.server.ThreadingHTTPServer | None = None
+        self.httpd80: http.server.ThreadingHTTPServer | None = None
+        self.recv_sock: socket.socket | None = None
+        self.send_sock: socket.socket | None = None
+        self.dns_sock: socket.socket | None = None
+
+    @staticmethod
+    def _parse_dhcp_opts(data: bytes) -> dict[int, bytes]:
+        opts: dict[int, bytes] = {}
+        i = 240
+        while i < len(data):
+            op = data[i]
+            if op == 255:
+                break
+            if op == 0:
+                i += 1
+                continue
+            if i + 1 >= len(data):
+                break
+            ln = data[i + 1]
+            opts[op] = data[i + 2 : i + 2 + ln]
+            i += 2 + ln
+        return opts
+
+    @staticmethod
+    def _build_dhcp_reply(req: bytes, msg_type: int) -> bytes:
+        pkt = bytearray(236)
+        pkt[0] = 2
+        pkt[1] = 1
+        pkt[2] = 6
+        pkt[4:8] = req[4:8]
+        pkt[10:12] = req[10:12]
+        pkt[16:20] = socket.inet_aton(MODEM_EWAN_IP)
+        pkt[20:24] = socket.inet_aton(TR069_IP)
+        pkt[28:44] = req[28:44]
+
+        acs_url = f"http://{TR069_IP}:{TR069_PORT}/acs".encode("ascii")
+        opts = bytearray(b"\x63\x82\x53\x63")
+        opts += bytes([53, 1, msg_type])
+        opts += bytes([54, 4]) + socket.inet_aton(TR069_IP)
+        opts += bytes([51, 4]) + struct.pack("!I", 3600)
+        opts += bytes([1, 4]) + socket.inet_aton(NETMASK)
+        opts += bytes([3, 4]) + socket.inet_aton(TR069_IP)
+        opts += bytes([6, 4]) + socket.inet_aton(TR069_IP)
+        opts += bytes([43, len(acs_url)]) + acs_url
+        opts += b"\xff"
+        return bytes(pkt) + bytes(opts)
+
+    def _dhcp_loop(self) -> None:
+        assert self.recv_sock and self.send_sock
+        while not self.stop_evt.is_set():
+            try:
+                data, _ = self.recv_sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if len(data) < 240 or data[236:240] != b"\x63\x82\x53\x63":
+                continue
+            opts = self._parse_dhcp_opts(data)
+            mtype = opts.get(53, b"\x00")[0]
+            vendor = opts.get(60, b"").decode("latin1", "replace")
+            host = opts.get(12, b"").decode("latin1", "replace")
+            if "TPLINK" not in vendor and "dslforum" not in vendor and "VC220" not in host:
+                continue
+            if mtype == 1:
+                STATE.log(f"[DHCP] Modem baglanti istedi ({host}) -> IP ({MODEM_EWAN_IP}) ve yonlendirme gonderiliyor")
+                self.send_sock.sendto(self._build_dhcp_reply(data, 2), ("255.255.255.255", 68))
+            elif mtype == 3:
+                STATE.log(f"[DHCP] Modem IP onayladi -> {MODEM_EWAN_IP} atandi")
+                self.send_sock.sendto(self._build_dhcp_reply(data, 5), ("255.255.255.255", 68))
+                with STATE.lock:
+                    STATE.dhcp_ack = True
+
+    @staticmethod
+    def _build_dns_reply(req: bytes, answer_ip: str) -> bytes | None:
+        if len(req) < 12:
+            return None
+        txid = req[0:2]
+        flags_in = struct.unpack("!H", req[2:4])[0]
+        if flags_in & 0x8000:
+            return None  # zaten yanit
+        qdcount = struct.unpack("!H", req[4:6])[0]
+        if qdcount < 1:
+            return None
+        pos = 12
+        qname_parts: list[str] = []
+        while pos < len(req):
+            ln = req[pos]
+            if ln == 0:
+                pos += 1
+                break
+            if (ln & 0xC0) == 0xC0:
+                pos += 2
+                break
+            pos += 1
+            if pos + ln > len(req):
+                return None
+            qname_parts.append(req[pos : pos + ln].decode("ascii", "replace"))
+            pos += ln
+        if pos + 4 > len(req):
+            return None
+        qtype, qclass = struct.unpack("!HH", req[pos : pos + 4])
+        q_end = pos + 4
+        rd_bit = flags_in & 0x0100
+        if qtype == 1 and qclass == 1:
+            hdr = txid + struct.pack("!HHHHH", 0x8400 | rd_bit, 1, 1, 0, 0)
+            rr = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 30, 4) + socket.inet_aton(answer_ip)
+            return hdr + req[12:q_end] + rr
+        # AAAA vb. icin NODATA
+        hdr = txid + struct.pack("!HHHHH", 0x8400 | rd_bit, 1, 0, 0, 0)
+        return hdr + req[12:q_end]
+
+    def _dns_loop(self) -> None:
+        assert self.dns_sock
+        while not self.stop_evt.is_set():
+            try:
+                data, addr = self.dns_sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            rep = self._build_dns_reply(data, TR069_IP)
+            if rep:
+                try:
+                    self.dns_sock.sendto(rep, addr)
+                    with STATE.lock:
+                        if not STATE.dns_hit:
+                            STATE.dns_hit = True
+                except OSError:
+                    pass
+
+    def _build_http_handler(self):
+        class UnifiedHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                return
+
+            def _send_bytes(self, payload: bytes, ctype: str = "application/octet-stream", close: bool = True):
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(payload)))
+                if close:
+                    self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def _send_file(self, path: pathlib.Path):
+                sz = path.stat().st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(sz))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    with path.open("rb") as f:
+                        while True:
+                            buf = f.read(65536)
+                            if not buf:
+                                break
+                            self.wfile.write(buf)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def do_GET(self):
+                path = urllib.parse.urlparse(self.path).path
+                if path == "/setup.sh":
+                    STATE.log("[TR-069] Modem kurulum betigini cekti, gecici erisim kabugu aciliyor...")
+                    self._send_bytes(SETUP_SCRIPT)
+                    with STATE.lock:
+                        STATE.script_fetched = True
+                elif path == "/araclar/mtdinfo":
+                    self._send_file(ARACLAR_DIR / "mtdinfo")
+                elif path == "/araclar/mtdflash":
+                    self._send_file(ARACLAR_DIR / "mtdflash")
+                elif path == "/imaj/openwrt.bin":
+                    self._send_file(IMAJ_PATH)
+                elif path in ("/clone/slot1_kernel.bin", "/clone/slot1_rootfs.bin"):
+                    if not STATE.backup_dir:
+                        self.send_error(404)
+                        return
+                    fname = "slot1_kernel.bin" if path.endswith("kernel.bin") else "slot1_rootfs.bin"
+                    fpath = STATE.backup_dir / "_slot0_clone" / fname
+                    if not fpath.is_file():
+                        self.send_error(404)
+                        return
+                    self._send_file(fpath)
+                elif path == "/scripts/yedek_al.sh":
+                    base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                    mtd_list = "0 1 2 3 4 5 7 8" if STATE.boot_slot == "SLAVE" else "0 1 2 3 4 5"
+                    script = (
+                        "#!/bin/sh\n"
+                        "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
+                        "trap '' 1\n"
+                        "exec </dev/null >/tmp/kk_yedek_wrap.log 2>&1\n"
+                        "LOG=/tmp/kk_yedek.log\n"
+                        ": > $LOG\n"
+                        "rm -f /tmp/kk_yedek.done /tmp/kk_yedek.err\n"
+                        f"for i in {mtd_list}; do\n"
+                        "  [ -e /dev/mtd$i ] || { echo HATA_YOK_mtd$i > /tmp/kk_yedek.err; exit 1; }\n"
+                        "  echo \"mtd$i aktariliyor...\" >> $LOG\n"
+                        f"  cat /dev/mtd$i | curl -s -f --connect-timeout 10 -m 240 -H 'Expect:' -T - {base_url}/backup/mtd$i.bin\n"
+                        "  rc=$?\n"
+                        "  if [ $rc -ne 0 ]; then\n"
+                        "    echo \"HATA_CURL_mtd${i}_rc=${rc}\" > /tmp/kk_yedek.err\n"
+                        "    exit 1\n"
+                        "  fi\n"
+                        "  echo \"mtd$i tamamlandi\" >> $LOG\n"
+                        "done\n"
+                        "echo DONE > /tmp/kk_yedek.done\n"
+                    ).encode("ascii")
+                    self._send_bytes(script, "text/plain")
+                elif path == "/scripts/esitle_slot0.sh":
+                    info = STATE.slot0_clone_info
+                    if not info:
+                        self.send_error(400)
+                        return
+                    base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                    k_sz, k_sha = info["kernel_size"], info["kernel_sha256"]
+                    r_sz, r_sha = info["rootfs_size"], info["rootfs_sha256"]
+                    script = (
+                        "#!/bin/sh\n"
+                        "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
+                        "trap '' 1\n"
+                        "exec </dev/null >/tmp/kk_clone_wrap.log 2>&1\n"
+                        "LOG=/tmp/kk_clone.log\n"
+                        ": > $LOG\n"
+                        "rm -f /tmp/kk_clone.done /tmp/kk_clone.err\n"
+                        f"cd /tmp && wget -q -O mtdflash {base_url}/araclar/mtdflash && chmod +x mtdflash || {{ echo HATA_INDIRME > /tmp/kk_clone.err; exit 1; }}\n"
+                        f"echo '{k_sha}' > /tmp/want_k.sha\n"
+                        f"echo '{r_sha}' > /tmp/want_r.sha\n"
+                        "HASH_K=\"\"; HASH_R=\"\"\n"
+                        "if command -v openssl >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; then\n"
+                        "  HASH_K=/tmp/want_k.sha; HASH_R=/tmp/want_r.sha\n"
+                        "fi\n"
+                        f"./mtdflash 4 {base_url}/clone/slot1_kernel.bin {k_sz} $HASH_K >> $LOG 2>&1 || {{ echo HATA_YAZMA_KERNEL > /tmp/kk_clone.err; exit 1; }}\n"
+                        f"./mtdflash 5 {base_url}/clone/slot1_rootfs.bin {r_sz} $HASH_R >> $LOG 2>&1 || {{ echo HATA_YAZMA_ROOTFS > /tmp/kk_clone.err; exit 1; }}\n"
+                        "./mtdflash --set-bootflag 0 >> $LOG 2>&1 || { echo HATA_BOOTFLAG > /tmp/kk_clone.err; exit 1; }\n"
+                        "echo DONE > /tmp/kk_clone.done\n"
+                    ).encode("ascii")
+                    self._send_bytes(script, "text/plain")
+                elif path == "/scripts/kur_dualboot.sh":
+                    sha, sz = get_image_sha256()
+                    base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                    script = (
+                        "#!/bin/sh\n"
+                        "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
+                        "trap '' 1\n"
+                        "exec </dev/null >/tmp/kk_kur_wrap.log 2>&1\n"
+                        "LOG=/tmp/kk_kur.log\n"
+                        ": > $LOG\n"
+                        "rm -f /tmp/kk_kur.done /tmp/kk_kur.err\n"
+                        f"cd /tmp && wget -q -O mtdflash {base_url}/araclar/mtdflash && chmod +x mtdflash || {{ echo HATA_INDIRME > /tmp/kk_kur.err; exit 1; }}\n"
+                        f"echo '{sha}' > /tmp/want.sha\n"
+                        "HASH_ARG=\"\"\n"
+                        "if command -v openssl >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; then\n"
+                        "  HASH_ARG=/tmp/want.sha\n"
+                        "fi\n"
+                        f"./mtdflash 7 {base_url}/imaj/openwrt.bin {sz} $HASH_ARG >> $LOG 2>&1 || {{ echo HATA_YAZMA > /tmp/kk_kur.err; exit 1; }}\n"
+                        "./mtdflash --set-bootflag 1 >> $LOG 2>&1 || { echo HATA_BOOTFLAG > /tmp/kk_kur.err; exit 1; }\n"
+                        "echo DONE > /tmp/kk_kur.done\n"
+                    ).encode("ascii")
+                    self._send_bytes(script, "text/plain")
+                else:
+                    self.send_error(404)
+
+            def do_PUT(self):
+                path = urllib.parse.urlparse(self.path).path
+                if not path.startswith("/backup/"):
+                    self.send_error(404)
+                    return
+                name = pathlib.Path(path).name
+                if not re.fullmatch(r"mtd[0-8]\.bin", name) or not STATE.backup_dir:
+                    self.send_error(400)
+                    return
+                STATE.backup_dir.mkdir(parents=True, exist_ok=True)
+                out_path = STATE.backup_dir / name
+                written = 0
+                if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                    with out_path.open("wb") as f:
+                        while True:
+                            line = self.rfile.readline()
+                            if not line:
+                                break
+                            sz = int(line.split(b";", 1)[0].strip(), 16)
+                            if sz == 0:
+                                while self.rfile.readline() not in (b"", b"\r\n", b"\n"):
+                                    pass
+                                break
+                            rem = sz
+                            while rem > 0:
+                                data = self.rfile.read(min(65536, rem))
+                                if not data:
+                                    break
+                                f.write(data)
+                                rem -= len(data)
+                                written += len(data)
+                            self.rfile.read(2)
+                            with STATE.lock:
+                                STATE.backup_progress[name] = written
+                else:
+                    rem = int(self.headers.get("Content-Length", "0"))
+                    with out_path.open("wb") as f:
+                        while rem > 0:
+                            data = self.rfile.read(min(65536, rem))
+                            if not data:
+                                break
+                            f.write(data)
+                            rem -= len(data)
+                            written += len(data)
+                            with STATE.lock:
+                                STATE.backup_progress[name] = written
+                with STATE.lock:
+                    STATE.backup_progress[name] = written
+                self._send_bytes(b"", "text/plain")
+
+            def do_POST(self):
+                clen = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(clen).decode("utf-8", "replace") if clen > 0 else ""
+                m_id = re.search(r"<[^:>]*:ID[^>]*>([^<]+)<", body)
+                cwmp_id = m_id.group(1).strip() if m_id else "1"
+
+                if "Inform" in body and "InformResponse" not in body:
+                    STATE.log(f"[TR-069] Modem oturum acti (Inform id={cwmp_id})")
+                    with STATE.lock:
+                        STATE.inform_ok = True
+                    resp = (
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" '
+                        'xmlns:SOAP-ENC="http://schemas.xmlsoap.org/soap/encoding/" '
+                        'xmlns:xsd="http://www.w3.org/2001/XMLSchema" '
+                        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+                        'xmlns:cwmp="urn:dslforum-org:cwmp-1-0">\n'
+                        "  <SOAP-ENV:Header>\n"
+                        f'    <cwmp:ID SOAP-ENV:mustUnderstand="1">{cwmp_id}</cwmp:ID>\n'
+                        "  </SOAP-ENV:Header>\n"
+                        "  <SOAP-ENV:Body>\n"
+                        "    <cwmp:InformResponse><MaxEnvelopes>1</MaxEnvelopes></cwmp:InformResponse>\n"
+                        "  </SOAP-ENV:Body>\n"
+                        "</SOAP-ENV:Envelope>\n"
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", 'text/xml; charset="utf-8"')
+                    self.send_header("Content-Length", str(len(resp)))
+                    self.send_header("Set-Cookie", "JSESSIONID=kk26; Path=/")
+                    self.end_headers()
+                    self.wfile.write(resp)
+                elif clen == 0 and not STATE.shell_ready:
+                    STATE.log("[TR-069] Modeme gecici erisim betigi gonderiliyor...")
+                    with STATE.lock:
+                        STATE.download_sent = True
+                    script_url = f"http://{TR069_IP}:{TR069_PORT}/setup.sh"
+                    resp = (
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" '
+                        'xmlns:SOAP-ENC="http://schemas.xmlsoap.org/soap/encoding/" '
+                        'xmlns:xsd="http://www.w3.org/2001/XMLSchema" '
+                        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+                        'xmlns:cwmp="urn:dslforum-org:cwmp-1-0">\n'
+                        "  <SOAP-ENV:Header>\n"
+                        '    <cwmp:ID SOAP-ENV:mustUnderstand="1">1</cwmp:ID>\n'
+                        "  </SOAP-ENV:Header>\n"
+                        "  <SOAP-ENV:Body>\n"
+                        "    <cwmp:Download>\n"
+                        "      <CommandKey>kk26</CommandKey>\n"
+                        "      <FileType>LIFEMOTE</FileType>\n"
+                        f"      <URL>{script_url}</URL>\n"
+                        "      <Username></Username>\n"
+                        "      <Password></Password>\n"
+                        f"      <FileSize>{len(SETUP_SCRIPT)}</FileSize>\n"
+                        "      <TargetFileName>setup.sh</TargetFileName>\n"
+                        "      <DelaySeconds>1</DelaySeconds>\n"
+                        "      <SuccessURL></SuccessURL>\n"
+                        "      <FailureURL></FailureURL>\n"
+                        "    </cwmp:Download>\n"
+                        "  </SOAP-ENV:Body>\n"
+                        "</SOAP-ENV:Envelope>\n"
+                    ).encode("utf-8")
+                    self._send_bytes(resp, 'text/xml; charset="utf-8"', close=False)
+                elif "DownloadResponse" in body:
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                elif "TransferComplete" in body:
+                    STATE.log("[TR-069] Modem betigi calistirdigini bildirdi.")
+                    with STATE.lock:
+                        STATE.transfer_complete = True
+                    resp = (
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" '
+                        'xmlns:cwmp="urn:dslforum-org:cwmp-1-0">\n'
+                        "  <SOAP-ENV:Header>\n"
+                        f'    <cwmp:ID SOAP-ENV:mustUnderstand="1">{cwmp_id}</cwmp:ID>\n'
+                        "  </SOAP-ENV:Header>\n"
+                        "  <SOAP-ENV:Body><cwmp:TransferCompleteResponse/></SOAP-ENV:Body>\n"
+                        "</SOAP-ENV:Envelope>\n"
+                    ).encode("utf-8")
+                    self._send_bytes(resp, 'text/xml; charset="utf-8"', close=False)
+                else:
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+        return UnifiedHandler
+
+    def start(self) -> None:
+        if STATE.tr069_running:
+            return
+        self.stop_evt.clear()
+        self.recv_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.recv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.recv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.recv_sock.bind(("0.0.0.0", 67))
+        self.recv_sock.settimeout(1.0)
+
+        self.send_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.send_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.send_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.send_sock.bind((TR069_IP, 67))
+
+        UnifiedHandler = self._build_http_handler()
+        self.httpd = http.server.ThreadingHTTPServer((TR069_IP, TR069_PORT), UnifiedHandler)
+        self.dhcp_thread = threading.Thread(target=self._dhcp_loop, daemon=True)
+        self.http_thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.dhcp_thread.start()
+        self.http_thread.start()
+
+        # 210129 vb. Option 43 desteklemeyen klasik surumler icin yerel DNS (:53) + HTTP (:80)
+        try:
+            self.dns_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.dns_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.dns_sock.bind((TR069_IP, 53))
+            self.dns_sock.settimeout(1.0)
+            self.dns_thread = threading.Thread(target=self._dns_loop, daemon=True)
+            self.dns_thread.start()
+        except OSError as exc:
+            self.dns_sock = None
+            STATE.log(f"[BILGI] Yerel DNS (53) acilamadi ({exc}); Adim 1 URL yonlendirmesi ile devam edilecek.")
+
+        try:
+            self.httpd80 = http.server.ThreadingHTTPServer((TR069_IP, 80), UnifiedHandler)
+            self.http80_thread = threading.Thread(target=self.httpd80.serve_forever, daemon=True)
+            self.http80_thread.start()
+        except OSError as exc:
+            self.httpd80 = None
+            STATE.log(f"[BILGI] Ek HTTP (80) acilamadi ({exc}); 7547 portu kullanilacak.")
+
+        STATE.tr069_running = True
+        STATE.log(f"Yerel TR-069 sunucusu hazir ({TR069_IP}:{TR069_PORT})")
+
+    def stop(self) -> None:
+        self.stop_evt.set()
+        for srv in (self.httpd, self.httpd80):
+            if srv:
+                try:
+                    srv.shutdown()
+                    srv.server_close()
+                except Exception:
+                    pass
+        self.httpd = None
+        self.httpd80 = None
+        for sk in (self.recv_sock, self.send_sock, self.dns_sock):
+            if sk:
+                try:
+                    sk.close()
+                except Exception:
+                    pass
+        self.recv_sock = None
+        self.send_sock = None
+        self.dns_sock = None
+        STATE.tr069_running = False
+
+
+TR069_SRV = TR069ProvisioningServer()
+
+
+# ============================================================================
+# 5. Root Kabuk Istemcisi (Telnet 2324) ve Adim Isleyicileri
+# ============================================================================
+class RootShellClient:
+    def __init__(self, host: str = MODEM_EWAN_IP, port: int = SHELL_PORT, timeout: float = 6.0) -> None:
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self._drain(0.6)
+
+    def _drain(self, wait: float = 0.6) -> str:
+        buf = b""
+        self.sock.settimeout(wait)
+        while True:
+            try:
+                d = self.sock.recv(4096)
+                if not d:
+                    break
+                out = bytearray()
+                i = 0
+                while i < len(d):
+                    if d[i] == 0xFF and i + 2 < len(d):
+                        cmd, opt = d[i + 1], d[i + 2]
+                        if cmd == 0xFD:
+                            self.sock.sendall(bytes([0xFF, 0xFC, opt]))
+                        elif cmd == 0xFB:
+                            self.sock.sendall(bytes([0xFF, 0xFE, opt]))
+                        i += 3
+                    else:
+                        out.append(d[i])
+                        i += 1
+                buf += bytes(out)
+            except socket.timeout:
+                break
+        return buf.decode("utf-8", "replace")
+
+    def run(self, cmd: str, wait: float = 1.2) -> str:
+        self.sock.sendall((cmd + "\n").encode("utf-8"))
+        time.sleep(0.25)
+        return self._drain(wait)
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def _probe_shell_and_mtdinfo(connect_timeout: float = 2.0) -> bool:
+    try:
+        sh = RootShellClient(timeout=connect_timeout)
+    except Exception:
+        return False
+    try:
+        base_url = f"http://{TR069_IP}:{TR069_PORT}"
+        sh.run(f"cd /tmp && wget -q -O mtdinfo {base_url}/araclar/mtdinfo", 2.0)
+        sh.run("chmod +x /tmp/mtdinfo", 0.5)
+        out = sh.run("/tmp/mtdinfo", 1.5)
+        proc_mtd = sh.run("cat /proc/mtd", 1.0)
+        sizes: dict[int, int] = {}
+        for ln in proc_mtd.splitlines():
+            m = re.match(r"mtd(\d+):\s+([0-9a-fA-F]+)\s+", ln.strip())
+            if m:
+                sizes[int(m.group(1))] = int(m.group(2), 16)
+        dual_ok = "DUALBOOT_OK=1" in out
+        slot = "MASTER" if "BOOT_SLOT=MASTER" in out else ("SLAVE" if "BOOT_SLOT=SLAVE" in out else "UNKNOWN")
+        with STATE.lock:
+            STATE.shell_ready = True
+            STATE.mtdinfo_out = out.strip()
+            STATE.mtd_sizes = sizes
+            STATE.dualboot_ok = dual_ok
+            STATE.boot_slot = slot
+        STATE.log(f"Modem yonetim kabugu acildi | Uyumluluk={int(dual_ok)} | Aktif Yuva={slot}")
+        return True
+    finally:
+        sh.close()
+
+
+def _ensure_lan_dhcp_if_apipa(iface: str, restore_tr069: bool = False) -> None:
+    if not iface:
+        return
+    adapters = {a["name"]: a for a in list_adapters()}
+    info = adapters.get(iface)
+    if not info:
+        return
+    ip = info.get("ip", "")
+    if restore_tr069 and (ip == TR069_IP or STATE.net_applied or NET_BACKUP_FILE.is_file()):
+        STATE.log(f"{iface} uzerinde gecici {TR069_IP} ayari goruldu; Adim 1 oncesi normal aga donduruluyor...")
+        TR069_SRV.stop()
+        restore_network(iface)
+        time.sleep(2.5)
+        return
+    if ip.startswith("169.254.") or not ip:
+        STATE.log(f"{iface} gecici 169.254/IP yok durumunda; DHCP IP yenileniyor...")
+        if os.name == "nt":
+            _run_cmd(["ipconfig", "/renew", iface])
+        else:
+            for dh_cmd in (["nmcli", "device", "reapply", iface], ["dhclient", "-1", iface]):
+                if _run_cmd(["which", dh_cmd[0]])[0] == 0:
+                    _run_cmd(dh_cmd)
+                    break
+
+
+def check_step1_status(username: str, password: str, iface: str = "") -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "check_step1"
+            STATE.last_error = ""
+        try:
+            _ensure_lan_dhcp_if_apipa(iface, restore_tr069=True)
+            STATE.log(f"Durum kontrolu: {STATE.modem_ip} uzerinde mevcut mod okunuyor...")
+            cli = TpLinkWebClient(STATE.modem_ip)
+            cli.login(username, password)
+            sm = cli.get_sys_mode()
+            ewan_info = cli.get_ewan_management_info()
+            with STATE.lock:
+                STATE.sys_mode_info = sm
+                STATE.fw_profile = cli.auth_mode
+                STATE.step1_checked = True
+            if not ewan_info.get("found"):
+                raise RuntimeError("Bu modemde EWAN_MANAGEMENT profili bulunamadi; surum farkli olabilir.")
+            is_eth_ok = sm.get("mode") == "ETH" and (not sm.get("hasAutoEnable") or sm.get("autoEnable") == "0")
+            if is_eth_ok:
+                cli.configure_v21_tr069_and_ewan(ewan_info)
+                with STATE.lock:
+                    STATE.eth_mode_ready = True
+                STATE.log(f"Adim 1 ZATEN HAZIR (profil={cli.auth_mode}): Modem ETH modunda. Kabloyu 4/WAN portuna takip Adim 2'ye gecebilirsiniz.")
+            else:
+                with STATE.lock:
+                    STATE.eth_mode_ready = False
+                STATE.log(f"Adim 1 henuz yapilmamis (profil={cli.auth_mode}, mod={sm.get('mode')}, autoEnable={sm.get('autoEnable')}). '1. Modemi Hazirla & Yeniden Baslat' butonuna basin.")
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Durum Kontrolu): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def run_step1_eth_mode(username: str, password: str, iface: str = "") -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "step1"
+            STATE.last_error = ""
+            STATE.eth_mode_ready = False
+        try:
+            _ensure_lan_dhcp_if_apipa(iface, restore_tr069=True)
+            STATE.log(f"Adim 1: {STATE.modem_ip} modem arayuzune giris yapiliyor...")
+            cli = TpLinkWebClient(STATE.modem_ip)
+            cli.login(username, password)
+            sm = cli.get_sys_mode()
+            ewan_info = cli.get_ewan_management_info()
+            with STATE.lock:
+                STATE.sys_mode_info = sm
+                STATE.fw_profile = cli.auth_mode
+                STATE.step1_checked = True
+            STATE.log(f"Modem profili={cli.auth_mode} | calisma modu={sm.get('mode')} (otomatik={sm.get('autoEnable')})")
+            if not ewan_info.get("found"):
+                raise RuntimeError("Bu modemde EWAN_MANAGEMENT profili bulunamadi; surum farkli olabilir.")
+            is_eth_ok = sm.get("mode") == "ETH" and (not sm.get("hasAutoEnable") or sm.get("autoEnable") == "0")
+            if is_eth_ok:
+                cli.configure_v21_tr069_and_ewan(ewan_info)
+                with STATE.lock:
+                    STATE.eth_mode_ready = True
+                STATE.log("Modem zaten ETH modunda. Kabloyu simdi 4/WAN portuna takip Adim 2 butonuna basabilirsiniz.")
+                return
+            STATE.log("Modem ETH moduna aliniyor ve yeniden baslatiliyor...")
+            cli.set_eth_mode_and_reboot(has_auto_enable=bool(sm.get("hasAutoEnable", True)), ewan_info=ewan_info)
+            with STATE.lock:
+                STATE.active_job = "wait_eth_reboot"
+            STATE.log("Modem yeniden basliyor; tam acilis bekleniyor (~40-70 sn)...")
+            time.sleep(15.0)
+            t0 = time.time()
+            last_renew = 0.0
+            while time.time() - t0 < 110:
+                now = time.time()
+                if now - last_renew >= 8.0:
+                    last_renew = now
+                    _ensure_lan_dhcp_if_apipa(iface)
+                try:
+                    c2 = TpLinkWebClient(STATE.modem_ip)
+                    c2.login(username, password)
+                    sm2 = c2.get_sys_mode()
+                    with STATE.lock:
+                        STATE.sys_mode_info = sm2
+                        STATE.fw_profile = c2.auth_mode
+                        STATE.step1_checked = True
+                    if sm2.get("mode") == "ETH":
+                        with STATE.lock:
+                            STATE.eth_mode_ready = True
+                        STATE.log("Modem ETH modunda TAM OLARAK ACILDI ve dogrulandi! Simdi kabloyu LAN1'den 4/WAN portuna takip Adim 2'ye basin.")
+                        return
+                except Exception:
+                    pass
+                time.sleep(3.0)
+            raise TimeoutError("Modem 120 sn icinde yanit vermedi. Isiklari sabitlendiyse 'Durumu Kontrol Et' veya dogrudan Adim 2 ile devam edebilirsiniz.")
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Adim 1): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def run_step2_tr069_shell(iface: str) -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "step2"
+            STATE.last_error = ""
+            STATE.selected_iface = iface
+            STATE.dhcp_ack = False
+            STATE.inform_ok = False
+            STATE.download_sent = False
+            STATE.script_fetched = False
+            STATE.transfer_complete = False
+        try:
+            apply_temp_network(iface)
+            TR069_SRV.start()
+            if _probe_shell_and_mtdinfo(1.5):
+                return
+            STATE.log("4/WAN portundan modem baglantisi bekleniyor (en fazla 150 sn)...")
+            STATE.log("Ipucu: Kabloyu yeni taktiysaniz 10 sn bekleyin; ilerlemezse 4/WAN kablosunu cikarip 3 sn bekleyip geri takin.")
+            t0 = time.time()
+            last_probe = 0.0
+            while time.time() - t0 < 150:
+                now = time.time()
+                if STATE.script_fetched:
+                    time.sleep(1.5)
+                    if _probe_shell_and_mtdinfo(2.5):
+                        return
+                elif STATE.dhcp_ack and now - last_probe >= 5.0:
+                    last_probe = now
+                    if _probe_shell_and_mtdinfo(1.2):
+                        return
+                time.sleep(0.6)
+            raise TimeoutError("150 sn icinde modem yanit vermedi. Kablonun 4/WAN portuna takili oldugundan emin olup kabloyu cikar-tak yapin.")
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Adim 2): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def run_step3_backup() -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "backup"
+            STATE.last_error = ""
+            STATE.backup_done = False
+            STATE.backup_progress = {}
+        try:
+            if not STATE.shell_ready:
+                raise RuntimeError("Once Adim 2 ile modem erisimini acin.")
+            bdir = BASE_DIR / f"yedek_{time.strftime('%Y%m%d_%H%M%S')}"
+            bdir.mkdir(parents=True, exist_ok=True)
+            with STATE.lock:
+                STATE.backup_dir = bdir
+            STATE.log(f"Adim 3: Orijinal modem yedegi aliniyor -> {bdir.name}/")
+            sh = RootShellClient()
+            try:
+                base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                sh.run(f"wget -q -O /tmp/kk_y.sh {base_url}/scripts/yedek_al.sh", 2.0)
+                sh.run("chmod +x /tmp/kk_y.sh && /tmp/kk_y.sh &", 0.6)
+                t0 = time.time()
+                while time.time() - t0 < 300:
+                    chk = sh.run("cat /tmp/kk_yedek.done /tmp/kk_yedek.err 2>/dev/null", 1.0)
+                    if "HATA_" in chk:
+                        raise RuntimeError(f"Yedekleme modem tarafinda hata verdi: {chk.strip()}")
+                    if "DONE" in chk:
+                        break
+                    time.sleep(1.5)
+                else:
+                    raise TimeoutError("Yedekleme 300 sn icinde tamamlanmadi.")
+            finally:
+                sh.close()
+
+            required_mtds = (0, 1, 2, 3, 4, 5, 7, 8) if STATE.boot_slot == "SLAVE" else (0, 1, 2, 3, 4, 5)
+            for idx in required_mtds:
+                fn = bdir / f"mtd{idx}.bin"
+                if not fn.is_file():
+                    raise RuntimeError(f"Eksik yedek dosyasi: {fn.name}")
+                exp_sz = STATE.mtd_sizes.get(idx, 0)
+                got_sz = fn.stat().st_size
+                if exp_sz and got_sz != exp_sz:
+                    raise RuntimeError(f"{fn.name} boyutu uyusmuyor: beklenen={exp_sz}, alinan={got_sz}")
+            with STATE.lock:
+                STATE.backup_done = True
+            if STATE.boot_slot == "SLAVE":
+                STATE.log(
+                    f"SLAVE tam yedeği alindi ({bdir.name}/: mtd0..5, mtd7, mtd8). "
+                    "Modem su an Slot 1'den calistigi icin once 'Adim 3.5 — Slot 0 Esitle ve MASTER Yuvaya Gec' adimini calistirin."
+                )
+            else:
+                STATE.log(f"Yedekleme tamamlandi ve dogrulandi: {bdir.name}/ (Bu klasoru guvenli bir yerde saklayin, paylasmayin.)")
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Adim 3): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def run_step3b_clone_slave_to_master() -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "clone_slot0"
+            STATE.last_error = ""
+            STATE.slot0_clone_done = False
+        try:
+            if not STATE.shell_ready or not STATE.dualboot_ok:
+                raise RuntimeError("Once Adim 2 ile modem erisimini acin.")
+            if STATE.boot_slot != "SLAVE":
+                raise RuntimeError("Modem zaten MASTER (Slot 0) uzerinden calisiyor; Slot 0 esitleme gerekmez.")
+            if not STATE.backup_done or not STATE.backup_dir:
+                raise RuntimeError("Slot 0 esitleme icin once Adim 3 tam yedeğini (mtd0..5, mtd7, mtd8) alin.")
+
+            clone_info = prepare_slot1_clone_files(STATE.backup_dir)
+            with STATE.lock:
+                STATE.slot0_clone_info = clone_info
+            STATE.log(
+                f"Slot 1 -> Slot 0 esitleme imajlari hazirlandi "
+                f"(kernel={clone_info['kernel_size']} B, rootfs={clone_info['rootfs_size']} B)."
+            )
+
+            sh = RootShellClient()
+            try:
+                base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                sh.run(f"wget -q -O /tmp/kk_clone.sh {base_url}/scripts/esitle_slot0.sh", 2.0)
+                sh.run("chmod +x /tmp/kk_clone.sh && /tmp/kk_clone.sh &", 0.6)
+                seen_len = 0
+                t0 = time.time()
+                while time.time() - t0 < 300:
+                    log_txt = sh.run("cat /tmp/kk_clone.log 2>/dev/null", 1.2)
+                    if len(log_txt) > seen_len:
+                        for ln in log_txt[seen_len:].replace("\r", "\n").splitlines():
+                            s_ln = ln.strip()
+                            if s_ln and not s_ln.startswith("cat /tmp/kk_clone.log") and not s_ln.startswith("~ #"):
+                                STATE.log(f"[MODEM-CLONE] {s_ln}")
+                        seen_len = len(log_txt)
+                    chk = sh.run("cat /tmp/kk_clone.done /tmp/kk_clone.err 2>/dev/null", 1.0)
+                    if "HATA_" in chk:
+                        raise RuntimeError(f"Slot 0 esitleme hatasi: {chk.strip()}")
+                    if "DONE" in chk:
+                        break
+                    time.sleep(2.0)
+                else:
+                    raise TimeoutError("Slot 0 esitleme 300 sn icinde tamamlanmadi.")
+
+                bf = sh.run("/tmp/mtdflash --bootflag", 1.0)
+                if "BOOTFLAG=0" not in bf:
+                    raise RuntimeError(f"Bootflag 0 olarak ayarlanamadi: {bf.strip()}")
+
+                STATE.log("Slot 0 basariyla guncellendi ve BOOTFLAG=0 yapildi. Modem yeniden baslatiliyor (kabloyu cikarmayin)...")
+                with STATE.lock:
+                    STATE.shell_ready = False
+                    STATE.dhcp_ack = False
+                    STATE.inform_ok = False
+                    STATE.download_sent = False
+                    STATE.script_fetched = False
+                    STATE.transfer_complete = False
+                sh.run("reboot", 0.5)
+            finally:
+                sh.close()
+
+            STATE.log("Modem esitlenmis Slot 0 (MASTER) ile acilana kadar bekleniyor (~50-90 sn)...")
+            time.sleep(20.0)
+            t_wait = time.time()
+            last_probe = 0.0
+            while time.time() - t_wait < 150:
+                now = time.time()
+                if STATE.script_fetched:
+                    time.sleep(1.5)
+                    if _probe_shell_and_mtdinfo(2.5):
+                        break
+                elif STATE.dhcp_ack and now - last_probe >= 4.0:
+                    last_probe = now
+                    if _probe_shell_and_mtdinfo(1.5):
+                        break
+                time.sleep(0.8)
+            else:
+                raise TimeoutError("Modem MASTER slottan acildiktan sonra 150 sn icinde erisim acilmadi; 4/WAN kablosunu cikar-tak yapip Adim 2'yi deneyin.")
+
+            if STATE.boot_slot != "MASTER":
+                raise RuntimeError(f"Beklenen yuva MASTER iken {STATE.boot_slot} gorundu! Loglari kontrol edin.")
+
+            with STATE.lock:
+                STATE.slot0_clone_done = True
+            STATE.log("TEBRIKLER: Modem artik esitlenmis Slot 0 (MASTER) uzerinden calisiyor! Simdi Adim 4 ile OpenWrt kurabilirsiniz.")
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Adim 3.5 Slot 0 Esitleme): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def run_step4_install(skip_backup: bool = False) -> None:
+    def worker() -> None:
+        with STATE.lock:
+            STATE.active_job = "install"
+            STATE.last_error = ""
+            STATE.install_done = False
+            STATE.install_ok = False
+            STATE.openwrt_ready = False
+        try:
+            if not STATE.shell_ready or not STATE.dualboot_ok:
+                raise RuntimeError("Once Adim 2 dogrulamasini tamamlayin.")
+            if STATE.boot_slot != "MASTER":
+                raise RuntimeError(
+                    "Modem su an Slot 1 (SLAVE) uzerinden calistigi icin doğrudan Slot 1'e yazilamaz! "
+                    "Once Adim 3 yedegini alip 'Adim 3.5 — Slot 0 Esitle ve MASTER Yuvaya Gec' butonunu calistirin."
+                )
+            if not skip_backup and not STATE.backup_done:
+                raise RuntimeError("Guvenlik geregi once Adim 3 ile modem yedeğinizi alin.")
+            sha, sz = get_image_sha256()
+            STATE.log(f"Imaj dosyasi dogrulandi ({sz} bayt). OpenWrt ikinci yuvaya yaziliyor...")
+            sh = RootShellClient()
+            try:
+                base_url = f"http://{TR069_IP}:{TR069_PORT}"
+                sh.run(f"wget -q -O /tmp/kk_k.sh {base_url}/scripts/kur_dualboot.sh", 2.0)
+                sh.run("chmod +x /tmp/kk_k.sh && /tmp/kk_k.sh &", 0.6)
+                seen_len = 0
+                t0 = time.time()
+                while time.time() - t0 < 240:
+                    log_txt = sh.run("cat /tmp/kk_kur.log 2>/dev/null", 1.2)
+                    if len(log_txt) > seen_len:
+                        for ln in log_txt[seen_len:].replace("\r", "\n").splitlines():
+                            s_ln = ln.strip()
+                            if s_ln and not s_ln.startswith("cat /tmp/kk_kur.log") and not s_ln.startswith("~ #"):
+                                STATE.log(f"[MODEM] {s_ln}")
+                        seen_len = len(log_txt)
+                    chk = sh.run("cat /tmp/kk_kur.done /tmp/kk_kur.err 2>/dev/null", 1.0)
+                    if "HATA_" in chk:
+                        raise RuntimeError(f"Yazma sirasinda hata: {chk.strip()}")
+                    if "DONE" in chk:
+                        break
+                    time.sleep(2.0)
+                else:
+                    raise TimeoutError("Yazma islemi 240 sn icinde tamamlanmadi.")
+
+                bf = sh.run("/tmp/mtdflash --bootflag", 1.0)
+                if "BOOTFLAG=1" not in bf:
+                    raise RuntimeError(f"Baslangic yuvasi ayarlanamadi: {bf.strip()}")
+                STATE.log("Yazma ve dogrulama basarili! Modem OpenWrt ile yeniden baslatiliyor...")
+                sh.run("reboot", 0.5)
+            finally:
+                sh.close()
+
+            target_iface = STATE.selected_iface
+            TR069_SRV.stop()
+            restore_network(target_iface)
+            with STATE.lock:
+                STATE.install_done = True
+                STATE.install_ok = True
+                STATE.active_job = "wait_openwrt"
+            STATE.log("Bilgisayar ag ayarlariniz normale donduruldu! Simdi kabloyu 4/WAN'dan cikarip LAN1 portuna takin.")
+
+            t1 = time.time()
+            last_renew = 0.0
+            while time.time() - t1 < 180:
+                now = time.time()
+                if now - last_renew >= 8.0:
+                    last_renew = now
+                    if os.name == "nt" and target_iface:
+                        rc_d, out_d = _run_ps(
+                            f"(Get-NetIPInterface -InterfaceAlias '{target_iface}' -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp"
+                        )
+                        if rc_d == 0 and "Disabled" in out_d:
+                            restore_network(target_iface)
+                    _ensure_lan_dhcp_if_apipa(target_iface)
+                try:
+                    sk = socket.create_connection(("192.168.1.1", 80), timeout=2.0)
+                    sk.close()
+                    c = http.client.HTTPConnection("192.168.1.1", 80, timeout=3.0)
+                    c.request("GET", "/")
+                    r = c.getresponse()
+                    b = r.read(1024).decode("utf-8", "replace")
+                    c.close()
+                    if "LuCI" in b or "OpenWrt" in b:
+                        with STATE.lock:
+                            STATE.openwrt_ready = True
+                        STATE.log("OpenWrt 6.18.39 http://192.168.1.1/ adresinde acildi ve kullanima hazir!")
+                        break
+                except Exception:
+                    pass
+                time.sleep(2.5)
+        except Exception as exc:
+            with STATE.lock:
+                STATE.last_error = str(exc)
+            STATE.log(f"HATA (Adim 4): {exc}")
+        finally:
+            with STATE.lock:
+                STATE.active_job = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def elevate_self() -> bool:
+    if os.name != "nt" or is_admin():
+        return False
+    script_path = str(pathlib.Path(__file__).resolve())
+    args = f'"{script_path}"'
+    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, str(BASE_DIR), 1)
+    return ret > 32
+
+
+# ============================================================================
+# 6. Web Arayuzu (http://127.0.0.1:8080)
+# ============================================================================
+HTML_PAGE = r"""<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>TP-Link VC220-G3u v2 (Tüm Sürümler) — UART'sız OpenWrt Kurulum Aracı</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f172a; --card:#1e293b; --bd:#334155; --tx:#e2e8f0; --mut:#94a3b8; --ac:#22c55e; --warn:#f59e0b; --err:#ef4444; --btn:#2563eb; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--tx); }
+  .wrap { max-width:960px; margin:24px auto; padding:0 16px 40px; }
+  h1 { font-size:22px; margin:0 0 6px; }
+  .sub { color:var(--mut); font-size:14px; margin-bottom:16px; line-height:1.5; }
+  .pills { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .pill { padding:4px 10px; border-radius:999px; font-size:12px; background:#0b1220; border:1px solid var(--bd); }
+  .pill.ok { border-color:var(--ac); color:#86efac; }
+  .pill.warn { border-color:var(--warn); color:#fcd34d; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 10px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0; }
+  label { font-size:13px; color:var(--mut); }
+  input, select { background:#0f172a; color:var(--tx); border:1px solid var(--bd); border-radius:8px; padding:7px 10px; font-size:13px; }
+  button { background:var(--btn); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-size:13px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .btn-ok { background:#16a34a; }
+  .btn-warn { background:#b45309; }
+  .btn-sec { background:#334155; }
+  .alert { padding:10px 12px; border-radius:8px; font-size:13px; margin:8px 0; background:#0b1220; border-left:4px solid var(--btn); line-height:1.5; }
+  .alert.ok { border-color:var(--ac); color:#bbf7d0; }
+  .alert.err { border-color:var(--err); color:#fecaca; }
+  .alert.warn { border-color:var(--warn); color:#fde68a; }
+  pre { background:#020617; border:1px solid var(--bd); border-radius:8px; padding:12px; font-size:12px; max-height:250px; overflow:auto; white-space:pre-wrap; }
+  code { background:#020617; padding:2px 5px; border-radius:4px; }
+  details { margin-top:8px; font-size:13px; color:var(--mut); }
+  summary { cursor:pointer; color:#cbd5e1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TP-Link VC220-G3u v2 (210129 – 260605) — UART'sız OpenWrt Kurulum Aracı</h1>
+  <div class="sub">Kasa açmadan, yalnızca Ethernet kablosuyla <b>tüm stok sürümlere</b> (<code>210129</code>, <code>230301</code>, <code>241120</code>, <code>260605</code>) OpenWrt 6.18.39 kurar. Orijinal TP-Link yazılımınız silinmez; dilediğiniz zaman tek komutla geri dönebilirsiniz.</div>
+
+  <div class="pills" id="pills"></div>
+  <div id="admin_box"></div>
+  <div id="banner"></div>
+
+  <div class="card">
+    <h2>Ağ Bağlantısı Seçimi</h2>
+    <div class="row">
+      <label>Modeme Kablo ile Bağlı Ethernet Kartı:<br>
+        <select id="iface" style="min-width:360px"></select>
+      </label>
+      <button class="btn-sec" onclick="loadAdapters()">Listeyi Yenile</button>
+      <button id="btn_restore" class="btn-sec" onclick="post('/api/restore_net', {iface:val('iface')})">Ağ Ayarlarını Normale Döndür</button>
+    </div>
+    <div class="sub" style="margin:6px 0"><b>Ağ Ayarlarını Normale Döndür nedir?</b> Normal kurulumda buna basmanız gerekmez; işlem bitince geçici ayarlar otomatik kapatılır. Yalnızca işlemi yarıda bırakırsanız veya Ethernet kartınız geçici <code>10.99.99.1</code> adresinde kalırsa normal otomatik IP'ye (DHCP) dönmek için kullanılır.</div>
+    <div class="alert warn">Bilgisayarınızda başka bir internet bağlantısı (örneğin Wi-Fi veya ikinci bir ağ kartı) varsa onu seçmeyin; yalnızca OpenWrt kuracağınız modeme kabloyla bağlı olan kartı seçin.</div>
+  </div>
+
+  <div class="card">
+    <h2>Adım 1 — Modemi Hazırlama (Kablo LAN1'deyken)</h2>
+    <div class="sub" style="margin-bottom:8px">Tarayıcıdan modeminizin ayar sayfasına (örneğin <code>http://192.168.1.1</code>) giriş yaparken kullandığınız <b>mevcut IP adresini, kullanıcı adını ve gerçek giriş şifresini</b> yazıp butona basın. Araç modemin 4/WAN portunu aktif hale getirip (~45 sn) yeniden başlatır.</div>
+    <div class="row">
+      <label>Modem Arayüzü IP:<br><input id="modem_ip" value="192.168.1.1" size="14" title="Değiştirmediyseniz 192.168.1.1 olarak bırakın"></label>
+      <label>Arayüz Kullanıcı Adı:<br><input id="web_user" value="admin" size="12"></label>
+      <label>Mevcut Arayüz Şifreniz:<br><input id="web_pass" type="password" value="" placeholder="Modem giriş şifrenizi yazın" size="22"></label>
+      <button type="button" class="btn-sec" style="margin-top:16px" onclick="togglePass()">Göster</button>
+      <button id="btn1_chk" style="margin-top:16px" onclick="checkStep1()">Mevcut Durumu Kontrol Et</button>
+      <button id="btn1" class="btn-warn" style="margin-top:16px" onclick="step1()" disabled>1. Modemi Hazırla &amp; Yeniden Başlat</button>
+    </div>
+    <div id="step1_status" class="alert" style="margin-top:8px"><b>Önemli:</b> Buraya modemin arkasındaki Wi-Fi şifresini değil, <code>http://192.168.1.1</code> arayüzüne girerken kullandığınız <b>mevcut gerçek şifreyi</b> yazın ve önce <b>Mevcut Durumu Kontrol Et</b> butonuna basın (hazır değilse hazırlama butonu aktif olur).</div>
+  </div>
+
+  <div class="card">
+    <h2>Adım 2 — Kabloyu 4/WAN Portuna Taşıyıp Erişim Açma</h2>
+    <div class="alert">Modem yeniden açılınca kabloyu modemin arkasındaki <b>LAN1</b> portundan çıkarıp <b>4/WAN</b> portuna takın. Ardından butona basın; hiçbir komut yazmanıza gerek kalmadan geçici ağ/güvenlik duvarı izni otomatik ayarlanır ve işlem bitiminde otomatik kapatılır.</div>
+    <div class="row">
+      <button id="btn2" onclick="step2()">2. Kabloyu 4/WAN'a Taktım, Erişimi Aç</button>
+    </div>
+    <details id="manual_cmd_det" style="display:none">
+      <summary>Yönetici izni veremediyseniz elle kullanılacak PowerShell komutlarını göster</summary>
+      <pre id="manual_cmds"></pre>
+    </details>
+    <pre id="mtdinfo_box" style="display:none"></pre>
+  </div>
+
+  <div class="card">
+    <h2>Adım 3 — Orijinal Modem Yedeğini Bilgisayara Kaydetme</h2>
+    <div class="sub" style="margin-bottom:8px">Devam etmeden önce modeminizin yedeğini bilgisayarınıza alın (<code>MASTER</code> yuvada <code>mtd0..5</code> ~35.5 MB; <code>SLAVE</code> yuvada ek olarak <code>mtd7..8</code>). Bu yedeği başkalarıyla paylaşmayın.</div>
+    <div class="row">
+      <button id="btn3" onclick="post('/api/step3', {})">3. Yedeği Bilgisayara Kaydet</button>
+      <label><input type="checkbox" id="skip_bak"> Zaten tam yedeğim var (yalnızca MASTER yuvada atla)</label>
+    </div>
+    <div id="bak_info" class="sub"></div>
+  </div>
+
+  <div class="card" id="card_step3b" style="display:none; border-color:var(--warn)">
+    <h2>Adım 3.5 — Slot 0 Eşitleme ve Güvenli MASTER Geçişi (SLAVE Modu Algılandı)</h2>
+    <div id="step3b_info" class="alert warn">Modeminiz şu an <b>2. yuvadan (SLAVE / Slot 1)</b> çalışıyor. Doğrudan kurulum eski ve uyumsuz bir <code>Slot 0</code>'a düşmeye yol açabilir. Bu adım önce aldığınız <code>Slot 1 (mtd7+mtd8)</code> yedeğini doğrulayarak <code>Slot 0 (mtd4+mtd5)</code> üzerine kopyalar, başlangıç yuvasını <b>MASTER (0)</b> yapar ve modemi yeniden başlatır. <b>Kabloyu 4/WAN portundan çıkarmayın!</b></div>
+    <div class="row">
+      <button id="btn3b" class="btn-warn" onclick="step3b()">3.5. Slot 0'ı Eşitle ve MASTER Yuvaya Geç</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Adım 4 — OpenWrt 6.18.39 Kurulumu ve Bitiriş</h2>
+    <div class="sub" style="margin-bottom:8px">Modem <b>MASTER (Slot 0)</b> konumundayken OpenWrt ikinci yuvaya (<code>Slot 1</code>) kurulur. Kurulum tamamlandığında araç bilgisayarınızın ağ ve güvenlik duvarı ayarlarını otomatik olarak eski haline döndürür; sizden yalnızca kabloyu tekrar <b>LAN1</b> portuna takmanız istenir.</div>
+    <div class="row">
+      <button id="btn4" class="btn-ok" onclick="step4()">4. OpenWrt Kur &amp; Başlat</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>İşlem Günlüğü</h2>
+    <pre id="logs"></pre>
+  </div>
+</div>
+
+<script>
+const val = id => document.getElementById(id).value;
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  return r.json();
+}
+async function elevateNow() {
+  const res = await post('/api/elevate', {});
+  if (res.ok) {
+    document.getElementById('admin_box').innerHTML = '<div class="alert ok">Yönetici penceresi açıldı — bu eski pencereyi kapatıp yeni açılan sayfadan devam edebilirsiniz.</div>';
+  }
+}
+async function loadAdapters() {
+  const r = await fetch('/api/adapters');
+  const d = await r.json();
+  const sel = document.getElementById('iface');
+  const cur = sel.value;
+  sel.innerHTML = '';
+  for (const a of d.adapters) {
+    const opt = document.createElement('option');
+    opt.value = a.name;
+    let tag = '';
+    if (a.recommended && !a.apipa) tag = ' [ÖNERİLEN — Modem bu kartta]';
+    else if (a.apipa) tag = ' [Modem kartı — IP yenilenecek]';
+    else if (a.virtual) tag = ' [Sanal Adaptör]';
+    else if (a.wan_warning) tag = ' [DİKKAT — Farklı ağ/internet]';
+    opt.textContent = `${a.name} (${a.status}) — ${a.ip || 'IP yok'}${tag}`;
+    if (!cur && a.recommended) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  if (cur) sel.value = cur;
+  updateManualCmds();
+}
+function updateManualCmds() {
+  const ifn = val('iface') || 'Ethernet';
+  document.getElementById('manual_cmds').textContent =
+`# Kurulum oncesi (Yonetici PowerShell):
+netsh interface ip set address name="${ifn}" static 10.99.99.1 255.255.255.0
+New-NetFirewallRule -DisplayName "KK-TR069-UDP67" -Direction Inbound -Protocol UDP -LocalPort 67 -Action Allow
+New-NetFirewallRule -DisplayName "KK-TR069-UDP53" -Direction Inbound -Protocol UDP -LocalPort 53 -Action Allow
+New-NetFirewallRule -DisplayName "KK-TR069-TCP80" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow
+New-NetFirewallRule -DisplayName "KK-TR069-TCP7547" -Direction Inbound -Protocol TCP -LocalPort 7547 -Action Allow
+
+# Kurulum bitince eski haline dondurmek icin (Yonetici PowerShell):
+netsh interface ip set address name="${ifn}" dhcp
+Remove-NetFirewallRule -DisplayName "KK-TR069-UDP67"
+Remove-NetFirewallRule -DisplayName "KK-TR069-UDP53"
+Remove-NetFirewallRule -DisplayName "KK-TR069-TCP80"
+Remove-NetFirewallRule -DisplayName "KK-TR069-TCP7547"`;
+}
+document.getElementById('iface').addEventListener('change', updateManualCmds);
+function togglePass() {
+  const el = document.getElementById('web_pass');
+  el.type = (el.type === 'password') ? 'text' : 'password';
+}
+function checkStep1() {
+  if (!val('web_pass')) { alert('Lütfen önce "Mevcut Arayüz Şifreniz" kutusuna modem giriş şifrenizi yazın.'); return; }
+  post('/api/check_step1', {modem_ip: val('modem_ip'), user: val('web_user'), pass: val('web_pass'), iface: val('iface')});
+}
+function step1() {
+  if (!val('web_pass')) { alert('Lütfen önce "Mevcut Arayüz Şifreniz" kutusuna modem giriş şifrenizi yazın.'); return; }
+  post('/api/step1', {modem_ip: val('modem_ip'), user: val('web_user'), pass: val('web_pass'), iface: val('iface')});
+}
+function step2() { post('/api/step2', {iface: val('iface')}); }
+function step3b() { post('/api/step3b', {}); }
+function step4() { post('/api/step4', {skip_backup: document.getElementById('skip_bak').checked}); }
+
+async function refresh() {
+  const r = await fetch('/api/state');
+  const s = await r.json();
+  const busy = !!s.active_job;
+
+  document.getElementById('pills').innerHTML = [
+    `<span class="pill ${s.is_admin?'ok':'warn'}">${s.is_admin?'Yönetici İzni: Açık (Tam Otomatik)':'Yönetici İzni: Kapalı'}</span>`,
+    `<span class="pill ${s.eth_mode_ready?'ok':''}">Adım 1 (ETH): ${s.eth_mode_ready?'Hazır':'Bekliyor'}</span>`,
+    `<span class="pill ${s.net_applied?'warn':''}">Geçici Ağ: ${s.net_applied?'Açık (10.99.99.1)':'Normal'}</span>`,
+    `<span class="pill ${s.shell_ready?'ok':''}">Adım 2 (Erişim): ${s.shell_ready?'Açık':'Bekliyor'}</span>`,
+    s.boot_slot ? `<span class="pill ${s.boot_slot==='MASTER'?'ok':'warn'}">Aktif Yuva: ${s.boot_slot}</span>` : '',
+    `<span class="pill ${s.backup_done?'ok':''}">Adım 3 (Yedek): ${s.backup_done?'Kaydedildi':'Bekliyor'}</span>`,
+    `<span class="pill ${s.openwrt_ready?'ok':''}">Adım 4 (OpenWrt): ${s.openwrt_ready?'Hazır!':'Bekliyor'}</span>`
+  ].join('');
+
+  const ab = document.getElementById('admin_box');
+  const mcd = document.getElementById('manual_cmd_det');
+  if (!s.is_admin && s.os_name === 'nt') {
+    ab.innerHTML = `<div class="alert warn"><b>Tam otomatik mod için yönetici izni gerekiyor.</b> Program yönetici olarak açılmadığı için geçici IP/güvenlik duvarı ayarını kendisi yapamaz. Aşağıdaki butona basıp onaylayın (veya <code>BASLAT.bat</code> dosyasına sağ tıklayıp <b>Yönetici olarak çalıştır</b> deyin):<div class="row" style="margin-bottom:0"><button class="btn-warn" onclick="elevateNow()">Yönetici Yetkisiyle Yeniden Başlat</button></div></div>`;
+    mcd.style.display = 'block';
+  } else if (!s.is_admin) {
+    ab.innerHTML = `<div class="alert warn">Lütfen Linux'ta aracı <code>sudo ./baslat.sh</code> komutuyla çalıştırın.</div>`;
+  } else {
+    ab.innerHTML = '';
+    mcd.style.display = 'none';
+  }
+
+  let ban = '';
+  if (s.last_error) ban = `<div class="alert err">${s.last_error}</div>`;
+  else if (s.active_job === 'wait_eth_reboot') ban = `<div class="alert warn">⏳ Modem <b>ETH</b> modunda yeniden başlatılıyor (~45–60 sn). Tam açılış otomatik yakalanacak; kabloyu henüz çıkarmayın...</div>`;
+  else if (s.active_job === 'clone_slot0') ban = `<div class="alert warn">⏳ <b>Adım 3.5:</b> Slot 1 yazılımı <b>Slot 0 (MASTER)</b> üzerine eşitleniyor ve modem 4/WAN üzerinde yeniden başlatılıyor... Kabloyu çıkarmayın!</div>`;
+  else if (s.eth_mode_ready && !s.shell_ready && !s.slot0_clone_done) ban = `<div class="alert ok">✅ Modem <b>ETH</b> modunda açıldı ve hazır! Şimdi kabloyu <b>LAN1</b>'den çıkarıp <b>4/WAN</b> portuna takın ve <b>Adım 2</b> butonuna basın.</div>`;
+  else if (s.boot_slot === 'SLAVE' && s.shell_ready) ban = `<div class="alert warn">⚠️ Modem şu an <b>SLAVE (Slot 1)</b> yuvasından çalışıyor. Önce <b>Adım 3</b> ile yedeği alın, ardından açılan <b>Adım 3.5</b> ile Slot 0'ı eşitleyip MASTER yuvaya geçin.</div>`;
+  else if (s.active_job === 'wait_openwrt') ban = `<div class="alert warn">Kurulum tamamlandı ve bilgisayarınızın ağ ayarları normale döndürüldü! Şimdi kabloyu 4/WAN portundan çıkarıp <b>LAN1</b> portuna takın — <code>http://192.168.1.1</code> bekleniyor...</div>`;
+  else if (s.openwrt_ready) ban = `<div class="alert ok">OpenWrt 6.18.39 açıldı! <a href="http://192.168.1.1" target="_blank" style="color:#86efac">http://192.168.1.1</a> (kullanıcı: <b>root</b>, ilk girişte şifre boş).</div>`;
+  document.getElementById('banner').innerHTML = ban;
+
+  const b1 = document.getElementById('btn1');
+  const b1c = document.getElementById('btn1_chk');
+  if (b1c) {
+    b1c.disabled = busy;
+    b1c.className = s.eth_mode_ready ? 'btn-ok' : '';
+  }
+  b1.disabled = busy || !s.step1_checked || s.eth_mode_ready;
+  const s1box = document.getElementById('step1_status');
+  if (s1box && s.sys_mode_info && s.sys_mode_info.mode) {
+    if (s.eth_mode_ready) {
+      s1box.className = 'alert ok';
+      s1box.innerHTML = `✅ <b>Adım 1 Hazır (Modem ETH Modunda):</b> Hazırlama işlemine gerek yok. Doğrudan kabloyu <b>4/WAN</b> portuna takıp Adım 2'ye geçebilirsiniz.`;
+    } else {
+      s1box.className = 'alert warn';
+      s1box.innerHTML = `⏳ <b>Adım 1 Henüz Hazır Değil (Mevcut Mod: ${s.sys_mode_info.mode}):</b> Şimdi aktifleşen <b>1. Modemi Hazırla &amp; Yeniden Başlat</b> butonuna basın.`;
+    }
+  }
+  const card3b = document.getElementById('card_step3b');
+  const btn3b = document.getElementById('btn3b');
+  const isSlave = (s.boot_slot === 'SLAVE');
+  if (card3b) {
+    card3b.style.display = (isSlave || s.slot0_clone_done || s.active_job === 'clone_slot0') ? 'block' : 'none';
+  }
+  if (btn3b) {
+    btn3b.disabled = busy || !s.shell_ready || !s.backup_done || !isSlave;
+  }
+  const s3bInfo = document.getElementById('step3b_info');
+  if (s3bInfo && s.slot0_clone_done && s.boot_slot === 'MASTER') {
+    s3bInfo.className = 'alert ok';
+    s3bInfo.innerHTML = '✅ <b>Slot 0 (MASTER) Eşitlemesi Tamamlandı:</b> Modem artık güvenli MASTER yuvadan çalışıyor. Şimdi doğrudan <b>Adım 4</b> ile OpenWrt kurabilirsiniz.';
+  }
+  document.getElementById('btn2').disabled = busy || !s.is_admin;
+  document.getElementById('btn3').disabled = busy || !s.shell_ready;
+  const br = document.getElementById('btn_restore');
+  if (br) br.className = s.net_applied ? 'btn-warn' : 'btn-sec';
+  const skipEl = document.getElementById('skip_bak');
+  if (skipEl) {
+    if (isSlave) skipEl.checked = false;
+    skipEl.disabled = busy || isSlave;
+  }
+  const skip = skipEl ? skipEl.checked : false;
+  const isMaster = (s.boot_slot === 'MASTER');
+  document.getElementById('btn4').disabled = busy || !s.dualboot_ok || !isMaster || (!s.backup_done && !skip);
+
+  const mb = document.getElementById('mtdinfo_box');
+  if (s.mtdinfo_out) { mb.style.display = 'block'; mb.textContent = s.mtdinfo_out; }
+
+  const p = Object.entries(s.backup_progress || {}).map(([k,v]) => `${k}: ${(v/1048576).toFixed(2)} MB`).join(' | ');
+  document.getElementById('bak_info').textContent = s.backup_dir ? `${s.backup_dir} (${p || 'hazırlanıyor...'})` : '';
+
+  const lb = document.getElementById('logs');
+  lb.textContent = (s.logs || []).join('\n');
+  lb.scrollTop = lb.scrollHeight;
+}
+loadAdapters();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
+"""
+
+
+class UIHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def _json(self, obj: dict, code: int = 200) -> None:
+        raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            raw = HTML_PAGE.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        elif path == "/api/state":
+            self._json(STATE.snapshot())
+        elif path == "/api/adapters":
+            self._json({"adapters": list_adapters()})
+        else:
+            self.send_error(404)
+
+    def do_POST(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        clen = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(clen).decode("utf-8")) if clen > 0 else {}
+        if path == "/api/check_step1":
+            STATE.modem_ip = (body.get("modem_ip") or "192.168.1.1").strip()
+            check_step1_status(
+                (body.get("user") or "admin").strip(),
+                body.get("pass") or "",
+                (body.get("iface") or "").strip(),
+            )
+            self._json({"ok": True})
+        elif path == "/api/step1":
+            STATE.modem_ip = (body.get("modem_ip") or "192.168.1.1").strip()
+            run_step1_eth_mode(
+                (body.get("user") or "admin").strip(),
+                body.get("pass") or "",
+                (body.get("iface") or "").strip(),
+            )
+            self._json({"ok": True})
+        elif path == "/api/step2":
+            run_step2_tr069_shell((body.get("iface") or "").strip())
+            self._json({"ok": True})
+        elif path == "/api/step3":
+            run_step3_backup()
+            self._json({"ok": True})
+        elif path == "/api/step3b":
+            run_step3b_clone_slave_to_master()
+            self._json({"ok": True})
+        elif path == "/api/step4":
+            run_step4_install(bool(body.get("skip_backup", False)))
+            self._json({"ok": True})
+        elif path == "/api/restore_net":
+            TR069_SRV.stop()
+            msg = restore_network((body.get("iface") or "").strip())
+            self._json({"ok": True, "msg": msg})
+        elif path == "/api/elevate":
+            ok = elevate_self()
+            self._json({"ok": ok})
+            if ok:
+                threading.Timer(0.8, lambda: os._exit(0)).start()
+        else:
+            self.send_error(404)
+
+
+def main() -> int:
+    try:
+        sha, sz = get_image_sha256()
+        STATE.log(f"Imaj hazir: {IMAJ_PATH.name} ({sz} bayt, sha256={sha[:12]}...)")
+    except Exception as exc:
+        STATE.log(f"UYARI: {exc}")
+
+    if NET_BACKUP_FILE.is_file():
+        STATE.log("Onceki oturumdan kalan ag ayari tespit edildi; ustteki 'Ag Ayarlarini Normale Dondur' butonunu kullanabilirsiniz.")
+
+    def _sig_handler(signum, frame):
+        TR069_SRV.stop()
+        _cleanup_on_exit()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, _sig_handler)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _sig_handler)
+
+    try:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", UI_PORT), UIHandler)
+    except OSError:
+        STATE.log(f"Port {UI_PORT} zaten kullaniliyor (eski pencere aciksa kapatip tekrar deneyin).")
+        return 1
+    url = f"http://127.0.0.1:{UI_PORT}"
+    STATE.log(f"Web arayuzu acik: {url}")
+    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    finally:
+        TR069_SRV.stop()
+        _cleanup_on_exit()
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
