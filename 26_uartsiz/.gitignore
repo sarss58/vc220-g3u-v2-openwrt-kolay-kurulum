@@ -1,0 +1,5 @@
+yedek_*/
+.net_backup.json
+__pycache__/
+*.pyc
+*.log

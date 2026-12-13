@@ -8,11 +8,12 @@ Bu paket, **UART adaptörü olmadan**, yalnızca bilgisayarınız ile modem aras
 
 Kuruluma başlamadan önce modeminizin arayüzündeki **Sistem Araçları → Cihaz Bilgisi** ekranından **Yazılım Versiyonu** satırını kontrol edin:
 
-- ✅ **Doğrulanmış Uyumlu Sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
-- ⛔ **ENGELLİ (Yüklemeyin!):**
-  - **`VC220-G3u-v2.0_260605`** (TR-069 ile güncellenmiş yeni sürüm; yapısı henüz çözülmemiştir).
-  - **`VC220-G3u-v2.0_210129`** ve `230301` öncesi eski sürümler (`conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için desteklenmez).
-  - Kurulum aracı bu sürümleri **hem `conf.bin` aşamasında hem canlı modem kontrolünde (Slot 0 dahil)** tespit edip işlemi otomatik durdurur.
+- ✅ **Ana Araç (`kolay_kur.py`) İle Uyumlu Sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
+- ✅ **`VC220-G3u-v2.0_260605` (TR-069 Güncellemeli Sürüm):**
+  - Bu sürüm için bu ana araç yerine aynı depo içindeki **[`26_uartsiz/`](26_uartsiz/README.md)** klasöründeki özel aracı (`26_uartsiz/BASLAT.bat` / `26_uartsiz/kolay_kur_26.py`) kullanın!
+  - Ana `kolay_kur.py` aracı `260605` üzerinde yanlışlıkla `conf.bin` yüklenmesini önlemek için işlemi durdurmaya devam eder.
+- ⛔ **ENGELLİ (`VC220-G3u-v2.0_210129` ve `230301` öncesi eski sürümler):**
+  - `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için desteklenmez; kurulum aracı bu sürümleri otomatik tespit edip işlemi durdurur.
 - ✅ **Donanım Versiyonu:** `VC220-G3u v2 00000001`
 
 ---

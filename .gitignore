@@ -2,6 +2,7 @@
 yedek_*/
 yedek*/
 conf*.bin
+.net_backup.json
 *.zip
 *.tar.gz
 __pycache__/

@@ -4,10 +4,9 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > [!IMPORTANT]
 > **Sürüm Uyumluluğu (Okumadan Başlamayın!)**
-> - ✅ **Uyumlu bilinen sürümler:** `VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`
-> - ⛔ **ENGELLİ Sürümler:**
->   - `VC220-G3u-v2.0_260605` (TR-069 güncellemeli sürüm — şifreleme yapısı çözülemediği için araç işlemi durdurur).
->   - `VC220-G3u-v2.0_210129` ve `230301` öncesi sürümler (klasik şifreleme/ayar yapısı nedeniyle `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için araç işlemi güvenlik gereği durdurur).
+> - ✅ **`VC220-G3u-v2.0_241120`, `VC220-G3u-v2.0_230301`:** Ana klasördeki araçla ([BASLAT.bat](BASLAT.bat) / [kolay_kur.py](kolay_kur.py)) doğrudan kurulur.
+> - ✅ **`VC220-G3u-v2.0_260605` (TR-069 Güncellemeli Sürüm):** Aynı depo içindeki **[`26_uartsiz/`](26_uartsiz/README.md)** klasöründe bulunan özel UART'sız kurulum aracıyla ([26_uartsiz/BASLAT.bat](26_uartsiz/BASLAT.bat) / [26_uartsiz/kolay_kur_26.py](26_uartsiz/kolay_kur_26.py)) kurulur *(canlı cihazda test edilip doğrulanmıştır)*.
+> - ⛔ **ENGELLİ (`VC220-G3u-v2.0_210129` ve `230301` öncesi):** Klasik şifreleme/ayar yapısı nedeniyle `conf_root_shell` web arayüzü ve fiziksel tuşları kilitleyebildiği için araç işlemi güvenlik gereği durdurur.
 > - ✅ **Donanım:** `VC220-G3u v2 00000001` (EcoNet EN751221, 128 MB RAM / 128 MB NAND)
 
 ---
@@ -19,13 +18,17 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **Zorunlu tam modem yedeği & canlı takip:** Modeminizin `mtd0..mtd6` yedekleri bilgisayarınıza (`yedek_<MAC>/`) eksiksiz alınmadan kurulum butonu açılmaz; yeniden başlatma sonrası açılış otomatik algılanır.
 - **Dual-Boot *(Önerilen)*:** OpenWrt ikinci slota (`tclinux_2`) kurulur; orijinal TP-Link yazılımınız (`mtd4`) silinmez ve tek komutla geri dönülebilir.
 - **Temiz OpenWrt 6.18.39 imajı:** VDSL2 PTM + PPPoE, donanımsal ağ hızlandırma (PPE), 4-port DSA (`lan1`..`lan3`, `wan`), 2.4 GHz & 5 GHz Wi-Fi, Türkçe LuCI, SQM (CAKE), USB depolama, USB yazıcı sunucusu (`p910nd` / `kmod-usb-printer` + LuCI arayüzü) ve ayarları koruyan kalıcı `sysupgrade` desteğini içerir. Sıfırdan derlenmiştir; kişisel şifre, PPPoE veya MAC verisi içermez.
-- **Geliştirme aşamasında:** TR-069 güncellemeli `260605` sürüm desteği.
+- **`260605` (TR-069) sürüm desteği eklendi:** [26_uartsiz/](26_uartsiz/README.md) klasöründeki bağımsız araçla UART olmadan, yalnızca Ethernet kablosu üzerinden Dual-Boot OpenWrt kurulabilir.
 
 ---
 
 ## Eklenenler ve Güncellenenler
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
+
+### 13.12.2026 (`260605` Desteği) — UART'sız TR-069 Kurulum Aracı (`26_uartsiz/`)
+- **`260605` Sürümü İçin Tam Otomatik UART'sız Kurulum Eklendi:** AES-128-CBC `conf.bin` ve kapalı Telnet koruması içeren `260605` stok sürümü için [26_uartsiz/](26_uartsiz/README.md) klasörü eklendi ([kolay_kur_26.py](26_uartsiz/kolay_kur_26.py), [BASLAT.bat](26_uartsiz/BASLAT.bat), [baslat.sh](26_uartsiz/baslat.sh)).
+- **Nasıl Çalışır:** Araç normal Web arayüzü oturumuyla modemi `ETH` moduna (`4/WAN` = `EWAN_MANAGEMENT`) geçirir, geçici yerel ağ (`10.99.99.1`) + güvenlik duvarı izinlerini otomatik açıp DHCP Option 43 / yerel TR-069 üzerinden erişim sağlar, `mtd0..mtd5` yedeğini bilgisayara alır ve OpenWrt 6.18.39'u Dual-Boot olarak `Slot 1` (`mtd7+mtd8`) üzerine kurduktan sonra ağ ayarlarını otomatik olarak DHCP'ye döndürür.
 
 ### 11.12.2026 (USB Yazıcı Desteği) — Ağ Yazıcısı Sunucusu (`p910nd` + LuCI)
 - **USB Ağ Yazıcısı Desteği Eklendi:** Çekirdek USB yazıcı sürücüsü (`kmod-usb-printer`), `p910nd` ağ yazıcı sunucusu (TCP port `9100`) ve Türkçe LuCI yönetim sayfası (**Hizmetler → p910nd - Yazıcı sunucusu**) imaja entegre edildi. Yazıcıyı modemin USB portuna bağlayıp LuCI ekranından etkinleştirerek ağ üzerinden çıktı alabilirsiniz.
@@ -58,16 +61,18 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 ## Hızlı Başlangıç
 
-1. Bilgisayarınızı modemin sarı LAN portlarından birine **Ethernet kablosuyla** bağlayın.
-2. Aracı başlatın:
-   - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 yoksa otomatik kurar).
-   - **Linux:**
-     ```bash
-     chmod +x baslat.sh && ./baslat.sh
-     ```
-3. Tarayıcıda açılan sayfada (`http://127.0.0.1:8080`) sırasıyla **Adım 1 → 4** yönergelerini izleyin.
+- **Modeminiz `230301` veya `241120` sürümündeyse:**
+  1. Bilgisayarınızı modemin sarı LAN portlarından birine **Ethernet kablosuyla** bağlayın.
+  2. Ana klasörde aracı başlatın:
+     - **Windows:** `BASLAT.bat` dosyasına çift tıklayın (Python 3 yoksa otomatik kurar).
+     - **Linux:**
+       ```bash
+       chmod +x baslat.sh && ./baslat.sh
+       ```
+  3. Tarayıcıda açılan sayfada (`http://127.0.0.1:8080`) sırasıyla **Adım 1 → 4** yönergelerini izleyin. Ayrıntılar için [BENI_OKU.md](BENI_OKU.md) dosyasına bakın.
 
-Ayrıntılı adım adım kılavuz, eski OpenWrt sürümlerinden yükseltme ve stok yazılıma dönüş komutları için [BENI_OKU.md](BENI_OKU.md) dosyasına bakın.
+- **Modeminiz `260605` (TR-069 güncellemeli) sürümündeyse:**
+  - Doğrudan **[`26_uartsiz/`](26_uartsiz/README.md)** klasörüne girin, Windows'ta `26_uartsiz/BASLAT.bat` (Linux'ta `sudo ./26_uartsiz/baslat.sh`) çalıştırın ve **[26_uartsiz/README.md](26_uartsiz/README.md)** adımlarını izleyin *(ana klasördeki `kolay_kur.py` güvenlik gereği `260605` sürümünü engellemeye devam eder)*.
 
 ---
 
