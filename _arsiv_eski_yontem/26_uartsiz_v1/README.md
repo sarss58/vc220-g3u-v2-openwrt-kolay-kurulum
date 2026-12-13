@@ -102,8 +102,8 @@ en75_chboot factory && reboot
 
 ## Paket İçeriği ve Nasıl Çalışır? (Meraklısı İçin Teknik Özet)
 
-- `260605` sürümünde klasik `conf.bin` (`DES`) Telnet açığı kapatıldığı için araç normal `admin` oturumuyla `SYS_MODE=ETH` (`nas10_2` / `EWAN_MANAGEMENT`) geçişi yapar; 4/WAN portundan yerel DHCP **Option 43** ile `cwmp` sürecini PC'deki yerel ACS sunucusuna yönlendirip `cwmp:Download` (`FileType="LIFEMOTE"`) üzerinden geçici yönetim kabuğu açar ve [mtdinfo](araclar/mtdinfo) / [mtdflash](araclar/mtdflash) ile imajı `mtd7 + mtd8` yuvasına yazar.
-- İmaj: [imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin](imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin) (`12.058.624` bayt, `SHA256`: `477d4e17b3fcaf0458918c43ac4421614f88983ff13f0ed07beba00e1860826d`).
+- `260605` sürümünde klasik `conf.bin` (`DES`) Telnet açığı kapatıldığı için araç normal `admin` oturumuyla `SYS_MODE=ETH` (`nas10_2` / `EWAN_MANAGEMENT`) geçişi yapar; 4/WAN portundan yerel DHCP **Option 43** ile `cwmp` sürecini PC'deki yerel ACS sunucusuna yönlendirip `cwmp:Download` (`FileType="LIFEMOTE"`) üzerinden geçici yönetim kabuğu açar ve [mtdinfo](../../tum_surumler_uartsiz/araclar/mtdinfo) / [mtdflash](../../tum_surumler_uartsiz/araclar/mtdflash) ile imajı `mtd7 + mtd8` yuvasına yazar.
+- İmaj: [imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin](../../tum_surumler_uartsiz/imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin) (`12.058.624` bayt, `SHA256`: `477d4e17b3fcaf0458918c43ac4421614f88983ff13f0ed07beba00e1860826d`).
 
 ---
 
@@ -111,7 +111,7 @@ en75_chboot factory && reboot
 
 | Adım 1 — Ağ Kartı & ETH Hazırlık Kontrolü | Adım 2 — 4/WAN Erişim & `mtdinfo` Doğrulaması |
 |---|---|
-| ![Adım 1](gorseller/adim1-ag-ve-eth-hazir.jpg) | ![Adım 2](gorseller/adim2-4wan-mtdinfo.png) |
+| ![Adım 1](../../tum_surumler_uartsiz/gorseller/adim1-ag-ve-eth-hazir.jpg) | ![Adım 2](../../tum_surumler_uartsiz/gorseller/adim2-4wan-mtdinfo.png) |
 
 ### Adım 3 & 4 — Tam NAND Yedeği (`mtd0..mtd5`) ve OpenWrt Kurulumu
-![Adım 3 ve 4](gorseller/adim3-4-yedek-ve-kurulum.jpg)
+![Adım 3 ve 4](../../tum_surumler_uartsiz/gorseller/adim3-4-yedek-ve-kurulum.jpg)

@@ -33,7 +33,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 - **Arşivleme:** Eski `conf.bin` kurulum aracı (`kolay_kur.py`) ve ilk `26_uartsiz` sürümü [_arsiv_eski_yontem/](_arsiv_eski_yontem/README.md) klasörüne kaldırıldı.
 
 ### 13.12.2026 (`260605` Desteği) — İlk UART'sız TR-069 Kurulum Aracı (`26_uartsiz` → Arşivlendi)
-- **`260605` Sürümü İçin Tam Otomatik UART'sız Kurulum Eklendi:** AES-128-CBC `conf.bin` ve kapalı Telnet koruması içeren `260605` stok sürümü için [26_uartsiz/](26_uartsiz/README.md) klasörü eklendi ([kolay_kur_26.py](26_uartsiz/kolay_kur_26.py), [BASLAT.bat](26_uartsiz/BASLAT.bat), [baslat.sh](26_uartsiz/baslat.sh)).
+- **`260605` Sürümü İçin Tam Otomatik UART'sız Kurulum Eklendi:** AES-128-CBC `conf.bin` ve kapalı Telnet koruması içeren `260605` stok sürümü için arşivlenen [_arsiv_eski_yontem/26_uartsiz_v1/](_arsiv_eski_yontem/26_uartsiz_v1/README.md) sürümü eklendi ([kolay_kur_26.py](_arsiv_eski_yontem/26_uartsiz_v1/kolay_kur_26.py), [BASLAT.bat](_arsiv_eski_yontem/26_uartsiz_v1/BASLAT.bat), [baslat.sh](_arsiv_eski_yontem/26_uartsiz_v1/baslat.sh)).
 - **Nasıl Çalışır:** Araç normal Web arayüzü oturumuyla modemi `ETH` moduna (`4/WAN` = `EWAN_MANAGEMENT`) geçirir, geçici yerel ağ (`10.99.99.1`) + güvenlik duvarı izinlerini otomatik açıp DHCP Option 43 / yerel TR-069 üzerinden erişim sağlar, `mtd0..mtd5` yedeğini bilgisayara alır ve OpenWrt 6.18.39'u Dual-Boot olarak `Slot 1` (`mtd7+mtd8`) üzerine kurduktan sonra ağ ayarlarını otomatik olarak DHCP'ye döndürür.
 
 ### 11.12.2026 (USB Yazıcı Desteği) — Ağ Yazıcısı Sunucusu (`p910nd` + LuCI)
@@ -105,9 +105,9 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 ## Ekran Görüntüleri
 
-| Adım 2 & 3 — Canlı Doğrulama ve Yedekleme | Adım 4 — Kurulum ve Otomatik Açılış |
-|---|---|
-| ![Adım 2 ve 3](gorseller/adim2-3-yedekleme.png) | ![Adım 4](gorseller/adim4-kurulum-tamam.png) |
+| Adım 1 — Ağ Kartı & `ETH` Hazırlığı | Adım 2 — `4/WAN` Erişim & `mtdinfo` | Adım 3 & 4 — Yedek & Kurulum |
+|---|---|---|
+| ![Adım 1](tum_surumler_uartsiz/gorseller/adim1-ag-ve-eth-hazir.jpg) | ![Adım 2](tum_surumler_uartsiz/gorseller/adim2-4wan-mtdinfo.png) | ![Adım 3 ve 4](tum_surumler_uartsiz/gorseller/adim3-4-yedek-ve-kurulum.jpg) |
 
 | OpenWrt İlk Giriş (`root`) | OpenWrt Durum & 4-Port DSA (`lan1..lan3`, `wan`) |
 |---|---|

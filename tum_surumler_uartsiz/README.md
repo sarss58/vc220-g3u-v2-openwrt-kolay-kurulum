@@ -60,3 +60,11 @@ Kurulum her zaman modemin **ikinci yuvasına (Slot 1)** yapılır. **Orijinal TP
 en75_chboot factory && reboot
 ```
 *(Orijinal yazılıma döndüğünüzde modem `ETH` modunda kalmışsa **İşlem Modu** sayfasından **DSL Modem** moduna alabilirsiniz.)*
+
+---
+
+## Ekran Görüntüleri
+
+| Adım 1 — Ağ Kartı & `ETH` Hazırlık | Adım 2 — `4/WAN` Erişim & `mtdinfo` | Adım 3 & 4 — Yedek & Kurulum |
+|---|---|---|
+| ![Adım 1](gorseller/adim1-ag-ve-eth-hazir.jpg) | ![Adım 2](gorseller/adim2-4wan-mtdinfo.png) | ![Adım 3 ve 4](gorseller/adim3-4-yedek-ve-kurulum.jpg) |
