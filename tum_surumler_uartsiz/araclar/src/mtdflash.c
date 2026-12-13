@@ -341,6 +341,18 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    if (argc == 3 && strcmp(argv[1], "--mknod") == 0) {
+        int idx = atoi(argv[2]);
+        char path[64];
+        int fd = open_mtd(idx, O_RDONLY, path, sizeof(path));
+        if (fd < 0) {
+            fprintf(stderr, "HATA mtd%d acilamadi: %s\n", idx, strerror(errno));
+            return 1;
+        }
+        close(fd);
+        printf("%s\n", path);
+        return 0;
+    }
 
     int argi = 1;
     unsigned long skip_first = 0;

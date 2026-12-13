@@ -838,11 +838,8 @@ class TR069ProvisioningServer:
                         f"for i in {mtd_list}; do\n"
                         "  DEV=\"/dev/mtd$i\"\n"
                         "  if [ ! -e \"$DEV\" ]; then\n"
-                        "    MAJ=90; MIN=$((i * 2))\n"
-                        "    if [ -r \"/sys/class/mtd/mtd$i/dev\" ]; then\n"
-                        "      IFS=: read MAJ MIN < \"/sys/class/mtd/mtd$i/dev\"\n"
-                        "    fi\n"
-                        "    mknod \"$DEV\" c \"$MAJ\" \"$MIN\" 2>/dev/null || { DEV=\"/tmp/.kk_mtd$i\"; rm -f \"$DEV\"; mknod \"$DEV\" c \"$MAJ\" \"$MIN\" 2>/dev/null; }\n"
+                        f"    [ -x /tmp/mtdflash ] || (wget -q -O /tmp/mtdflash {base_url}/araclar/mtdflash && chmod +x /tmp/mtdflash) || {{ echo HATA_INDIRME_mtdflash > /tmp/kk_yedek.err; exit 1; }}\n"
+                        "    DEV=$(/tmp/mtdflash --mknod \"$i\" 2>>$LOG) || { echo HATA_YOK_mtd$i > /tmp/kk_yedek.err; exit 1; }\n"
                         "  fi\n"
                         "  [ -e \"$DEV\" ] || { echo HATA_YOK_mtd$i > /tmp/kk_yedek.err; exit 1; }\n"
                         "  echo \"mtd$i aktariliyor ($DEV)...\" >> $LOG\n"
@@ -1397,7 +1394,8 @@ def run_step3_backup() -> None:
                 while time.time() - t0 < 300:
                     chk = sh.run("cat /tmp/kk_yedek.done /tmp/kk_yedek.err 2>/dev/null", 1.0)
                     if "HATA_" in chk:
-                        raise RuntimeError(f"Yedekleme modem tarafinda hata verdi: {chk.strip()}")
+                        log_tail = sh.run("tail -n 15 /tmp/kk_yedek.log /tmp/kk_yedek_wrap.log 2>/dev/null", 1.0).strip()
+                        raise RuntimeError(f"Yedekleme modem tarafinda hata verdi: {chk.strip()}" + (f"\n{log_tail}" if log_tail else ""))
                     if "DONE" in chk:
                         break
                     time.sleep(1.5)
