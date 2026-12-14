@@ -97,3 +97,10 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
 ### OpenWrt İlk Giriş (`root`, Şifresiz) ve Durum Ekranı (4-Port DSA)
 ![OpenWrt ilk giriş](gorseller/openwrt-ilk-giris.png)
 ![OpenWrt durum ve DSA portları](gorseller/openwrt-durum-dsa.png)
+
+---
+
+## Geliştirici ve İletişim
+
+- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarsmedya](https://sarsmedya.com) tarafından hazırlanmıştır.
+- **İletişim:** [info@sarsmedya.com](mailto:info@sarsmedya.com) · **Web:** [sarsmedya.com](https://sarsmedya.com)

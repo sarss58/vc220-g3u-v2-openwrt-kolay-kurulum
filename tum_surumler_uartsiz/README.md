@@ -69,3 +69,10 @@ en75_chboot factory && reboot
 | Adım 1 — Ağ Kartı & `ETH` Hazırlık | Adım 2 — `4/WAN` Erişim & `mtdinfo` | Adım 3 & 4 — Yedek & Kurulum |
 |---|---|---|
 | ![Adım 1](gorseller/adim1-ag-ve-eth-hazir.jpg) | ![Adım 2](gorseller/adim2-4wan-mtdinfo.png) | ![Adım 3 ve 4](gorseller/adim3-4-yedek-ve-kurulum.jpg) |
+
+---
+
+## Geliştirici ve İletişim
+
+- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarsmedya](https://sarsmedya.com) tarafından hazırlanmıştır.
+- **İletişim:** [info@sarsmedya.com](mailto:info@sarsmedya.com) · **Web:** [sarsmedya.com](https://sarsmedya.com)

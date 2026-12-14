@@ -1794,6 +1794,10 @@ HTML_PAGE = r"""<!doctype html>
   code { background:#020617; padding:2px 5px; border-radius:4px; }
   details { margin-top:8px; font-size:13px; color:var(--mut); }
   summary { cursor:pointer; color:#cbd5e1; }
+  .ftr { margin-top:18px; padding:14px 16px; border:1px solid var(--bd); border-radius:12px; background:#0b1220; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; font-size:12.5px; color:var(--mut); }
+  .ftr a { color:#93c5fd; text-decoration:none; font-weight:600; }
+  .ftr a:hover { text-decoration:underline; color:#bfdbfe; }
+  .ftr-links { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
 </style>
 </head>
 <body>
@@ -1875,6 +1879,17 @@ HTML_PAGE = r"""<!doctype html>
     <h2>İşlem Günlüğü</h2>
     <pre id="logs"></pre>
   </div>
+
+  <footer class="ftr">
+    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://sarsmedya.com" target="_blank" rel="noopener noreferrer">@sarsmedya</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
+    <div class="ftr-links">
+      <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum" target="_blank" rel="noopener noreferrer">GitHub: Kolay Kurulum</a>
+      <span>·</span>
+      <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme" target="_blank" rel="noopener noreferrer">Açık Kaynak Derleme</a>
+      <span>·</span>
+      <a href="mailto:info@sarsmedya.com">Destek</a>
+    </div>
+  </footer>
 </div>
 
 <script>

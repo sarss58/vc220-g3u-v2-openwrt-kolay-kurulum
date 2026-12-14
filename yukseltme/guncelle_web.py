@@ -830,6 +830,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .pmeta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
 
   pre{background:#020617;color:#a7f3d0;padding:13px;border-radius:10px;border:1px solid #1e293b;max-height:290px;overflow:auto;font-size:12px;line-height:1.45;margin:8px 0 0;white-space:pre-wrap;word-break:break-word}
+  .ftr{margin-top:18px;padding:14px 18px;border:1px solid var(--border);border-radius:14px;background:var(--card2);display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--muted)}
+  .ftr a{color:#93c5fd;text-decoration:none;font-weight:600}
+  .ftr a:hover{text-decoration:underline;color:#bfdbfe}
+  .ftr-links{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 </style>
 </head>
 <body>
@@ -927,6 +931,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
     <pre id="logs">Araç başlatıldı. Adım 1'den modem IP adresini kontrol edip bağlanabilirsiniz.</pre>
   </div>
+
+  <footer class="ftr">
+    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://sarsmedya.com" target="_blank" rel="noopener noreferrer">@sarsmedya</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
+    <div class="ftr-links">
+      <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum" target="_blank" rel="noopener noreferrer">GitHub: Kolay Kurulum</a>
+      <span>·</span>
+      <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme" target="_blank" rel="noopener noreferrer">Açık Kaynak Derleme</a>
+      <span>·</span>
+      <a href="mailto:info@sarsmedya.com">Destek</a>
+    </div>
+  </footer>
 </div>
 
 <script>

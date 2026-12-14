@@ -52,3 +52,10 @@ Yalnızca modemdeki yükseltme betiğini güncelleyip imajı yine tarayıcıdan 
 - `guncelle.sh`: Linux/macOS için eksik bağımlılıkları tamamlayıp web yükseltme arayüzünü açan başlatıcı.
 - `guncelle_web.py`: Tarayıcıdan IP/şifre doğrulama, yedek alma, `platform.sh` güncelleme ve canlı takip sunan Python 3 web uygulaması.
 - `platform.sh`: Modemde `/lib/upgrade/platform.sh` konumunu güncelleyen doğrulanmış OpenWrt yükseltme betiği.
+
+---
+
+## Geliştirici ve İletişim
+
+- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarsmedya](https://sarsmedya.com) tarafından hazırlanmıştır.
+- **İletişim:** [info@sarsmedya.com](mailto:info@sarsmedya.com) · **Web:** [sarsmedya.com](https://sarsmedya.com)
