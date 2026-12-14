@@ -109,7 +109,12 @@ class AppState:
         self.transfer_complete = False
         self.shell_ready = False
         self.mtdinfo_out = ""
+        self.proc_mtd_out = ""
+        self.cmdline_out = ""
         self.mtd_sizes: dict[int, int] = {}
+        self.slot0_mtd: int | None = None
+        self.slot1_mtd: int | None = None
+        self.ubi_mtd: int | None = None
         self.dualboot_ok = False
         self.boot_slot = ""
         self.backup_dir: pathlib.Path | None = None
@@ -153,7 +158,12 @@ class AppState:
                 "transfer_complete": self.transfer_complete,
                 "shell_ready": self.shell_ready,
                 "mtdinfo_out": self.mtdinfo_out,
+                "proc_mtd_out": self.proc_mtd_out,
+                "cmdline_out": self.cmdline_out,
                 "mtd_sizes": self.mtd_sizes,
+                "slot0_mtd": self.slot0_mtd,
+                "slot1_mtd": self.slot1_mtd,
+                "ubi_mtd": self.ubi_mtd,
                 "dualboot_ok": self.dualboot_ok,
                 "boot_slot": self.boot_slot,
                 "backup_dir": str(self.backup_dir) if self.backup_dir else "",
@@ -581,24 +591,88 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().lower()
 
 
-def prepare_slot1_clone_files(backup_dir: pathlib.Path) -> dict:
-    """SLAVE modemin Slot 1 (mtd7+mtd8) yedeginden Slot 0 (mtd4+mtd5) icin dogrulanmis kopya hazirlar."""
-    k_src = backup_dir / "mtd7.bin"
-    r_src = backup_dir / "mtd8.bin"
+def _clean_shell_text(raw: str, echo_prefix: str = "") -> str:
+    """Telnet kabuk ciktisindan komut yankisi ve prompt satirlarini temizler."""
+    lines: list[str] = []
+    for ln in raw.replace("\r", "\n").splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        if echo_prefix and s.startswith(echo_prefix):
+            continue
+        if s in {"~ #", "#"} or s.startswith("~ #"):
+            continue
+        lines.append(s)
+    return "\n".join(lines)
+
+
+def _parse_mtdinfo_indices(mtdinfo_out: str) -> tuple[int | None, int | None, int | None]:
+    """mtdinfo ciktisindan SLOT0_MTD, SLOT1_MTD ve UBI_MTD indekslerini ayiklar."""
+    parsed: list[int | None] = []
+    for key in ("SLOT0_MTD", "SLOT1_MTD", "UBI_MTD"):
+        m = re.search(rf"\b{key}=(-?\d+)", mtdinfo_out)
+        if not m:
+            parsed.append(None)
+            continue
+        val = int(m.group(1))
+        parsed.append(val if val >= 0 else None)
+    return parsed[0], parsed[1], parsed[2]
+
+
+def _validate_slot1_target(
+    slot1_mtd: int | None,
+    ubi_mtd: int | None,
+    mtd_sizes: dict[int, int],
+    img_size: int = 0,
+) -> tuple[int, int]:
+    """mtdflash icin Slot 1 baslangic (SLOT1_MTD) ve bitisik UBI_MTD duzenini dogrular."""
+    if slot1_mtd is None or ubi_mtd is None:
+        raise RuntimeError(
+            "mtdinfo ciktisindan SLOT1_MTD veya UBI_MTD okunamadi; /proc/mtd yapisi standart disi olabilir."
+        )
+    if ubi_mtd != slot1_mtd + 1:
+        raise RuntimeError(
+            f"Slot 1 bolumleri bitisik degil (SLOT1_MTD={slot1_mtd}, UBI_MTD={ubi_mtd})! "
+            "mtdflash ardisik mtd duzeni bekler; manuel flash tablosu degismis olabilir."
+        )
+    if mtd_sizes:
+        s1_sz = mtd_sizes.get(slot1_mtd, 0)
+        u_sz = mtd_sizes.get(ubi_mtd, 0)
+        if s1_sz <= 0 or u_sz <= 0:
+            raise RuntimeError(
+                f"mtd{slot1_mtd} veya mtd{ubi_mtd} /proc/mtd icinde gorunmuyor."
+            )
+        if img_size > 0 and img_size > (s1_sz + u_sz):
+            raise RuntimeError(
+                f"Imaj boyutu ({img_size} B) hedef Slot 1 kapasitesini ({s1_sz + u_sz} B) asiyor!"
+            )
+    return slot1_mtd, ubi_mtd
+
+
+def prepare_slot1_clone_files(
+    backup_dir: pathlib.Path,
+    slot1_mtd: int = 7,
+    ubi_mtd: int = 8,
+) -> dict:
+    """SLAVE modemin Slot 1 (varsayilan mtd7+mtd8) yedeginden Slot 0 (mtd4+mtd5) icin dogrulanmis kopya hazirlar."""
+    k_src = backup_dir / f"mtd{slot1_mtd}.bin"
+    r_src = backup_dir / f"mtd{ubi_mtd}.bin"
     if not k_src.is_file() or not r_src.is_file():
-        raise RuntimeError("Slot 0 esitleme icin mtd7.bin ve mtd8.bin yedekleri gerekli (once Adim 3 yedek alin).")
+        raise RuntimeError(
+            f"Slot 0 esitleme icin mtd{slot1_mtd}.bin ve mtd{ubi_mtd}.bin yedekleri gerekli (once Adim 3 yedek alin)."
+        )
 
     k_raw = k_src.read_bytes()
     if len(k_raw) < 0x10000 or k_raw[:4] != b"\x03\x00\x00\x03":
-        raise RuntimeError("mtd7.bin gecerli bir TP-Link cekirdek basligi (03000003) icermiyor.")
+        raise RuntimeError(f"mtd{slot1_mtd}.bin gecerli bir TP-Link cekirdek basligi (03000003) icermiyor.")
 
     r_raw = r_src.read_bytes()
     if len(r_raw) < 0x10000 or r_raw[:4] != b"hsqs":
-        raise RuntimeError("mtd8.bin gecerli bir SquashFS (hsqs) dosya sistemi basligi icermiyor.")
+        raise RuntimeError(f"mtd{ubi_mtd}.bin gecerli bir SquashFS (hsqs) dosya sistemi basligi icermiyor.")
 
     bytes_used = struct.unpack_from("<Q", r_raw, 0x28)[0]
     if bytes_used <= 4096 or bytes_used > len(r_raw):
-        raise RuntimeError(f"mtd8.bin SquashFS boyutu gecersiz: {bytes_used} / {len(r_raw)}")
+        raise RuntimeError(f"mtd{ubi_mtd}.bin SquashFS boyutu gecersiz: {bytes_used} / {len(r_raw)}")
 
     aligned_4k = (bytes_used + 4095) & ~4095
     padded_128k = (aligned_4k + 0x1FFFF) & ~0x1FFFF
@@ -826,7 +900,9 @@ class TR069ProvisioningServer:
                     self._send_file(fpath)
                 elif path == "/scripts/yedek_al.sh":
                     base_url = f"http://{TR069_IP}:{TR069_PORT}"
-                    mtd_list = "0 1 2 3 4 5 7 8" if STATE.boot_slot == "SLAVE" else "0 1 2 3 4 5"
+                    s1 = STATE.slot1_mtd if STATE.slot1_mtd is not None else 7
+                    u1 = STATE.ubi_mtd if STATE.ubi_mtd is not None else 8
+                    mtd_list = f"0 1 2 3 4 5 {s1} {u1}" if STATE.boot_slot == "SLAVE" else "0 1 2 3 4 5"
                     script = (
                         "#!/bin/sh\n"
                         "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
@@ -863,6 +939,7 @@ class TR069ProvisioningServer:
                     base_url = f"http://{TR069_IP}:{TR069_PORT}"
                     k_sz, k_sha = info["kernel_size"], info["kernel_sha256"]
                     r_sz, r_sha = info["rootfs_size"], info["rootfs_sha256"]
+                    s0 = STATE.slot0_mtd if STATE.slot0_mtd is not None else 4
                     script = (
                         "#!/bin/sh\n"
                         "export PATH=/bin:/sbin:/usr/bin:/usr/sbin\n"
@@ -878,14 +955,19 @@ class TR069ProvisioningServer:
                         "if command -v openssl >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; then\n"
                         "  HASH_K=/tmp/want_k.sha; HASH_R=/tmp/want_r.sha\n"
                         "fi\n"
-                        f"./mtdflash 4 {base_url}/clone/slot1_kernel.bin {k_sz} $HASH_K >> $LOG 2>&1 || {{ echo HATA_YAZMA_KERNEL > /tmp/kk_clone.err; exit 1; }}\n"
-                        f"./mtdflash 5 {base_url}/clone/slot1_rootfs.bin {r_sz} $HASH_R >> $LOG 2>&1 || {{ echo HATA_YAZMA_ROOTFS > /tmp/kk_clone.err; exit 1; }}\n"
+                        f"./mtdflash {s0} {base_url}/clone/slot1_kernel.bin {k_sz} $HASH_K >> $LOG 2>&1 || {{ echo HATA_YAZMA_KERNEL > /tmp/kk_clone.err; exit 1; }}\n"
+                        f"./mtdflash {s0 + 1} {base_url}/clone/slot1_rootfs.bin {r_sz} $HASH_R >> $LOG 2>&1 || {{ echo HATA_YAZMA_ROOTFS > /tmp/kk_clone.err; exit 1; }}\n"
                         "./mtdflash --set-bootflag 0 >> $LOG 2>&1 || { echo HATA_BOOTFLAG > /tmp/kk_clone.err; exit 1; }\n"
                         "echo DONE > /tmp/kk_clone.done\n"
                     ).encode("ascii")
                     self._send_bytes(script, "text/plain")
                 elif path == "/scripts/kur_dualboot.sh":
                     sha, sz = get_image_sha256()
+                    try:
+                        s1, _ = _validate_slot1_target(STATE.slot1_mtd, STATE.ubi_mtd, STATE.mtd_sizes, sz)
+                    except Exception as exc:
+                        self.send_error(400, str(exc))
+                        return
                     base_url = f"http://{TR069_IP}:{TR069_PORT}"
                     script = (
                         "#!/bin/sh\n"
@@ -901,7 +983,7 @@ class TR069ProvisioningServer:
                         "if command -v openssl >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; then\n"
                         "  HASH_ARG=/tmp/want.sha\n"
                         "fi\n"
-                        f"./mtdflash 7 {base_url}/imaj/openwrt.bin {sz} $HASH_ARG >> $LOG 2>&1 || {{ echo HATA_YAZMA > /tmp/kk_kur.err; exit 1; }}\n"
+                        f"./mtdflash {s1} {base_url}/imaj/openwrt.bin {sz} $HASH_ARG >> $LOG 2>&1 || {{ echo HATA_YAZMA > /tmp/kk_kur.err; exit 1; }}\n"
                         "./mtdflash --set-bootflag 1 >> $LOG 2>&1 || { echo HATA_BOOTFLAG > /tmp/kk_kur.err; exit 1; }\n"
                         "echo DONE > /tmp/kk_kur.done\n"
                     ).encode("ascii")
@@ -1176,20 +1258,34 @@ def _probe_shell_and_mtdinfo(connect_timeout: float = 2.0) -> bool:
         sh.run("chmod +x /tmp/mtdinfo", 0.5)
         out = sh.run("/tmp/mtdinfo", 1.5)
         proc_mtd = sh.run("cat /proc/mtd", 1.0)
+        cmdline_raw = sh.run("cat /proc/cmdline 2>/dev/null", 1.0)
+        proc_mtd_clean = _clean_shell_text(proc_mtd, "cat /proc/mtd")
+        cmdline_clean = _clean_shell_text(cmdline_raw, "cat /proc/cmdline")
         sizes: dict[int, int] = {}
-        for ln in proc_mtd.splitlines():
+        for ln in proc_mtd_clean.splitlines():
             m = re.match(r"mtd(\d+):\s+([0-9a-fA-F]+)\s+", ln.strip())
             if m:
                 sizes[int(m.group(1))] = int(m.group(2), 16)
+        slot0_mtd, slot1_mtd, ubi_mtd = _parse_mtdinfo_indices(out)
         dual_ok = "DUALBOOT_OK=1" in out
         slot = "MASTER" if "BOOT_SLOT=MASTER" in out else ("SLAVE" if "BOOT_SLOT=SLAVE" in out else "UNKNOWN")
         with STATE.lock:
             STATE.shell_ready = True
-            STATE.mtdinfo_out = out.strip()
+            STATE.mtdinfo_out = _clean_shell_text(out, "/tmp/mtdinfo")
+            STATE.proc_mtd_out = proc_mtd_clean
+            STATE.cmdline_out = cmdline_clean
             STATE.mtd_sizes = sizes
+            STATE.slot0_mtd = slot0_mtd
+            STATE.slot1_mtd = slot1_mtd
+            STATE.ubi_mtd = ubi_mtd
             STATE.dualboot_ok = dual_ok
             STATE.boot_slot = slot
-        STATE.log(f"Modem yonetim kabugu acildi | Uyumluluk={int(dual_ok)} | Aktif Yuva={slot}")
+        STATE.log(
+            f"Modem yonetim kabugu acildi | Uyumluluk={int(dual_ok)} | Aktif Yuva={slot} | "
+            f"MTD=(slot0={slot0_mtd}, slot1={slot1_mtd}, ubi={ubi_mtd})"
+        )
+        if cmdline_clean:
+            STATE.log(f"Kernel cmdline: {cmdline_clean}")
         return True
     finally:
         sh.close()
@@ -1404,7 +1500,9 @@ def run_step3_backup() -> None:
             finally:
                 sh.close()
 
-            required_mtds = (0, 1, 2, 3, 4, 5, 7, 8) if STATE.boot_slot == "SLAVE" else (0, 1, 2, 3, 4, 5)
+            s1 = STATE.slot1_mtd if STATE.slot1_mtd is not None else 7
+            u1 = STATE.ubi_mtd if STATE.ubi_mtd is not None else 8
+            required_mtds = (0, 1, 2, 3, 4, 5, s1, u1) if STATE.boot_slot == "SLAVE" else (0, 1, 2, 3, 4, 5)
             for idx in required_mtds:
                 fn = bdir / f"mtd{idx}.bin"
                 if not fn.is_file():
@@ -1413,11 +1511,22 @@ def run_step3_backup() -> None:
                 got_sz = fn.stat().st_size
                 if exp_sz and got_sz != exp_sz:
                     raise RuntimeError(f"{fn.name} boyutu uyusmuyor: beklenen={exp_sz}, alinan={got_sz}")
+            diag_text = (
+                f"Tarih: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"Aktif Yuva: {STATE.boot_slot}\n"
+                f"SLOT0_MTD: {STATE.slot0_mtd}\n"
+                f"SLOT1_MTD: {STATE.slot1_mtd}\n"
+                f"UBI_MTD: {STATE.ubi_mtd}\n\n"
+                f"=== /proc/cmdline ===\n{STATE.cmdline_out}\n\n"
+                f"=== /proc/mtd ===\n{STATE.proc_mtd_out}\n\n"
+                f"=== mtdinfo ===\n{STATE.mtdinfo_out}\n"
+            )
+            (bdir / "cihaz_bilgi.txt").write_text(diag_text, encoding="utf-8")
             with STATE.lock:
                 STATE.backup_done = True
             if STATE.boot_slot == "SLAVE":
                 STATE.log(
-                    f"SLAVE tam yedeği alindi ({bdir.name}/: mtd0..5, mtd7, mtd8). "
+                    f"SLAVE tam yedeği alindi ({bdir.name}/: mtd0..5, mtd{s1}, mtd{u1}). "
                     "Modem su an Slot 1'den calistigi icin once 'Adim 3.5 — Slot 0 Esitle ve MASTER Yuvaya Gec' adimini calistirin."
                 )
             else:
@@ -1447,7 +1556,15 @@ def run_step3b_clone_slave_to_master() -> None:
             if not STATE.backup_done or not STATE.backup_dir:
                 raise RuntimeError("Slot 0 esitleme icin once Adim 3 tam yedeğini (mtd0..5, mtd7, mtd8) alin.")
 
-            clone_info = prepare_slot1_clone_files(STATE.backup_dir)
+            s0 = STATE.slot0_mtd if STATE.slot0_mtd is not None else 4
+            if STATE.mtd_sizes and ((s0 not in STATE.mtd_sizes) or ((s0 + 1) not in STATE.mtd_sizes)):
+                raise RuntimeError(f"Slot 0 bolumleri (mtd{s0}, mtd{s0 + 1}) /proc/mtd icinde dogrulanamadi.")
+            s1, u1 = _validate_slot1_target(
+                STATE.slot1_mtd if STATE.slot1_mtd is not None else 7,
+                STATE.ubi_mtd if STATE.ubi_mtd is not None else 8,
+                STATE.mtd_sizes,
+            )
+            clone_info = prepare_slot1_clone_files(STATE.backup_dir, s1, u1)
             with STATE.lock:
                 STATE.slot0_clone_info = clone_info
             STATE.log(
@@ -1549,7 +1666,8 @@ def run_step4_install(skip_backup: bool = False) -> None:
             if not skip_backup and not STATE.backup_done:
                 raise RuntimeError("Guvenlik geregi once Adim 3 ile modem yedeğinizi alin.")
             sha, sz = get_image_sha256()
-            STATE.log(f"Imaj dosyasi dogrulandi ({sz} bayt). OpenWrt ikinci yuvaya yaziliyor...")
+            s1, u1 = _validate_slot1_target(STATE.slot1_mtd, STATE.ubi_mtd, STATE.mtd_sizes, sz)
+            STATE.log(f"Imaj dosyasi dogrulandi ({sz} bayt). OpenWrt ikinci yuvaya yaziliyor (mtd{s1}+mtd{u1})...")
             sh = RootShellClient()
             try:
                 base_url = f"http://{TR069_IP}:{TR069_PORT}"
