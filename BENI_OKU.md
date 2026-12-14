@@ -65,11 +65,13 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
 
 ---
 
-## Son Güncellemeler ve Düzeltmeler (14.12.2026 — V3.6.1)
+## Son Güncellemeler ve Düzeltmeler (15.12.2026 — V3.6.2)
 
+- **15.12.2026 (V3.6.2) — `ESMT F50L1G41A` (`0xc8:0x21`) Tablo Konumu Düzeltmesi (`esmt_c8`):**
+  - `V3.6.1` imajında `F50L1G41A` (`0xc8:0x21`) girdisinin `esmt_8c_spinand_table` (`0x8c`) altında kalması nedeniyle çekirdeğin `GigaDevice` eşleşmesine düşüp `split_oob_fdm` (`0, 8..10`) yolunu açamaması giderildi; girdi doğru üretici tablosu `esmt_c8_spinand_table` (`0xc8`) içine taşındı ve bağlı `vmlinux` ile doğrulandı. *(Güncel İmaj `SHA256`: `d48540f5cd300d5160ef497edd31930361fcbff051a37a8dd11ccc9054bf866a`)*
 - **14.12.2026 (V3.6.1) — 2020 Parti `ESMT F50L1G41A` (`0xc8:0x21`) Desteği & Kurulum Güvenlik Kontrolleri:**
   - **2020 Parti SPI-NAND Çekirdek Desteği:** Eski partilerde yer alan `ESMT F50L1G41A` (`0xc8:0x21`) bellek çipinin `GigaDevice` ile ID çakışması yaşayıp `en75_bmt` / `ubi0` hatasına düşmesini engelleyen çekirdek yaması (`esmt.c`, 1 bayt BBM ve `en75_bmt` ayrık `0, 8..10` OOB düzeni) eklendi; `2021` parti `ESMT F50L1G41LB` (`0xc8:0x01`) davranışı birebir korundu.
-  - **Dinamik MTD & Tanı Kaydı:** `kolay_kur_uartsiz.py` artık `mtdinfo` çıktısındaki `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrulayıp yerel yedek klasörüne gizli bilgi içermeyen `cihaz_bilgi.txt` dosyası kaydeder. *(Güncel İmaj `SHA256`: `9d778f118af7f14e00db838b61ea58b69dfc589e6b5fb35ca40514acea0dc9f2`)*
+  - **Dinamik MTD & Tanı Kaydı:** `kolay_kur_uartsiz.py` artık `mtdinfo` çıktısındaki `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrulayıp yerel yedek klasörüne gizli bilgi içermeyen `cihaz_bilgi.txt` dosyası kaydeder.
 - **14.12.2026 (V3.6) — Sıfır-Drop Asimetrik Hibrit QoS, DSL/AP Modu & Kararlılık Bekçisi:**
   - **Asimetrik Donanım PPE + Yazılım CAKE Ayrımı:** İndirmeler yumuşak %100 marginli `QDMA0` AQM (`0xa0c30064 / 0x04000200 / 0x00400020`) + donanımsal PPE ile düşük CPU'da (`~%18–35`) tam hızda akarken, yüklemeler donanımla çakışmadan `pppoe-wan CAKE` (`diffserv3`) içinden geçer (`QDMA1` AQM kapalı tutulur).
   - **CDN DSCP, `CS3 <= 32 KB` ve `eth0/eth1` Drop Temizliği:** Harici `443` CDN yanıtlarının PPE'den yanlışlıkla yasaklanması giderildi; `eth0` (`fq_codel target 30ms ecn` + geniş BQL) ve `eth1` (`pfifo 512`) ile ara kuyruk drop'ları sıfırlandı.

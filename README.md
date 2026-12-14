@@ -27,6 +27,9 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
+### 15.12.2026 (V3.6.2 — `ESMT F50L1G41A` Tablo Konumu Düzeltmesi)
+- **`esmt_c8_spinand_table` Düzeltmesi (`0xc8:0x21`):** `V3.6.1` derlemesinde `F50L1G41A` tanımının yanlışlıkla `esmt_8c_spinand_table` (`0x8c`) altında yer alması nedeniyle 2020 parti cihazların `GigaDevice GD5F1GQ5RExxH` eşleşmesine düşmesi giderildi; girdi doğru `0xc8` üretici tablosu olan `esmt_c8_spinand_table` içine alındı.
+
 ### 14.12.2026 (V3.6.1 — 2020 Parti `ESMT F50L1G41A` Desteği & Kurulum Tanı Kontrolleri)
 - **2020 Parti SPI-NAND Desteği (`ESMT F50L1G41A`, `0xc8:0x21`):** 2020 üretimi cihazlarda bulunan `F50L1G41A` çipinin `GigaDevice GD5F1GQ5RExxH` ile ID çakışmasına düşmesini engelleyen çekirdek tanımı, 1 bayt BBM (`SPINAND_BBM_1BYTE`) ve stok uyumlu `en75_bmt` ayrık OOB (`0, 8..10`) desteği eklendi. Mevcut 2021 parti `ESMT F50L1G41LB` (`0xc8:0x01`) cihazların çalışma yolu birebir korundu.
 - **Dinamik MTD Doğrulaması & Tanı Kaydı:** `kolay_kur_uartsiz.py` `mtdinfo` üzerinden `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrular ve yedek klasörüne şifre/anahtar içermeyen `cihaz_bilgi.txt` dosyası yazar.
@@ -113,7 +116,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `9d778f118af7f14e00db838b61ea58b69dfc589e6b5fb35ca40514acea0dc9f2` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `d48540f5cd300d5160ef497edd31930361fcbff051a37a8dd11ccc9054bf866a` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 - Açık kaynak OpenWrt 6.18.39 derleme yamaları, DTS, sürücüler ve tek komutlu derleme betikleri: **[https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 

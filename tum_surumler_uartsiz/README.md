@@ -12,7 +12,7 @@ Kurulum her zaman modemin **ikinci yuvasına (Slot 1)** yapılır. **Orijinal TP
 - ✅ **`241120` ve `230301`** — RSA Web girişi + `ETH` modu + DHCP Option 43 ile doğrudan çalışır.
 - ✅ **`210129`** — Klasik Base64 Web girişi, `autoEnable` olmayan `SYS_MODE` ve yerel TR-069 yönlendirmesi (DNS `:53` / HTTP `:80` + `:7547`) ile otomatik uyumludur; `conf.bin` kaynaklı arayüz/buton kilitleme riski tamamen ortadan kaldırılmıştır.
 - 🛡️ **`SLAVE (Slot 1)` Modu Koruması:** Modeminiz 2. yuvadan (`SLAVE`) açılmışsa (örneğin `Slot 0` = eski `210129`, `Slot 1` = güncel `230301`), araç kurulumdan önce **Adım 3.5** ile `Slot 1`'i doğrulanmış şekilde `Slot 0`'a eşitler ve cihazı **MASTER (Slot 0)** yuvasına geçirir. Böylece eski/kilitli yuvaya düşme riski oluşmaz.
-- 🧩 **2020 & 2021 Parti SPI-NAND Uyumluluğu (`V3.6.1`):** İmaj artık hem 2021 parti `ESMT F50L1G41LB` (`0xc8:0x01`) hem de 2020 parti `ESMT F50L1G41A` (`0xc8:0x21`) çiplerini ve ayrık OOB/BMT düzenini otomatik tanır; araç ise `mtdinfo` üzerinden `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrular.
+- 🧩 **2020 & 2021 Parti SPI-NAND Uyumluluğu (`V3.6.2`):** İmaj artık hem 2021 parti `ESMT F50L1G41LB` (`0xc8:0x01`) hem de 2020 parti `ESMT F50L1G41A` (`0xc8:0x21`, `esmt_c8_spinand_table` düzeltmesiyle) çiplerini ve ayrık OOB/BMT düzenini otomatik tanır; araç ise `mtdinfo` üzerinden `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrular.
 
 ---
 
