@@ -65,12 +65,15 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
 
 ---
 
-## Son Güncellemeler ve Düzeltmeler (14.12.2026 — V3.6)
+## Son Güncellemeler ve Düzeltmeler (14.12.2026 — V3.6.1)
 
+- **14.12.2026 (V3.6.1) — 2020 Parti `ESMT F50L1G41A` (`0xc8:0x21`) Desteği & Kurulum Güvenlik Kontrolleri:**
+  - **2020 Parti SPI-NAND Çekirdek Desteği:** Eski partilerde yer alan `ESMT F50L1G41A` (`0xc8:0x21`) bellek çipinin `GigaDevice` ile ID çakışması yaşayıp `en75_bmt` / `ubi0` hatasına düşmesini engelleyen çekirdek yaması (`esmt.c`, 1 bayt BBM ve `en75_bmt` ayrık `0, 8..10` OOB düzeni) eklendi; `2021` parti `ESMT F50L1G41LB` (`0xc8:0x01`) davranışı birebir korundu.
+  - **Dinamik MTD & Tanı Kaydı:** `kolay_kur_uartsiz.py` artık `mtdinfo` çıktısındaki `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrulayıp yerel yedek klasörüne gizli bilgi içermeyen `cihaz_bilgi.txt` dosyası kaydeder. *(Güncel İmaj `SHA256`: `9d778f118af7f14e00db838b61ea58b69dfc589e6b5fb35ca40514acea0dc9f2`)*
 - **14.12.2026 (V3.6) — Sıfır-Drop Asimetrik Hibrit QoS, DSL/AP Modu & Kararlılık Bekçisi:**
   - **Asimetrik Donanım PPE + Yazılım CAKE Ayrımı:** İndirmeler yumuşak %100 marginli `QDMA0` AQM (`0xa0c30064 / 0x04000200 / 0x00400020`) + donanımsal PPE ile düşük CPU'da (`~%18–35`) tam hızda akarken, yüklemeler donanımla çakışmadan `pppoe-wan CAKE` (`diffserv3`) içinden geçer (`QDMA1` AQM kapalı tutulur).
   - **CDN DSCP, `CS3 <= 32 KB` ve `eth0/eth1` Drop Temizliği:** Harici `443` CDN yanıtlarının PPE'den yanlışlıkla yasaklanması giderildi; `eth0` (`fq_codel target 30ms ecn` + geniş BQL) ve `eth1` (`pfifo 512`) ile ara kuyruk drop'ları sıfırlandı.
-  - **Düşük CPU'lu Wi-Fi Koruması & LuCI Yönetim:** Ana modemin `5 GHz` / `2.4 GHz` Wi-Fi arayüzü için hafif `TBF + fq_codel` şaperı, **Ağ → Oyun & Hız QoS** (MAC bazlı statik IP rezervasyonlu VIP cihaz + tek tık profil), **Ağ → Çalışma Modu (DSL/AP)** ve **Durum → Genel Bakış** canlı CPU / QoS kartları ile `econet-guard` eklendi. *(V3.6 İmaj `SHA256`: `4ed8b7e9b518bb88bc209c8d1073120467edd4b2598a0ed3b3a2c1440847d0de`)*
+  - **Düşük CPU'lu Wi-Fi Koruması & LuCI Yönetim:** Ana modemin `5 GHz` / `2.4 GHz` Wi-Fi arayüzü için hafif `TBF + fq_codel` şaperı, **Ağ → Oyun & Hız QoS** (MAC bazlı statik IP rezervasyonlu VIP cihaz + tek tık profil), **Ağ → Çalışma Modu (DSL/AP)** ve **Durum → Genel Bakış** canlı CPU / QoS kartları ile `econet-guard` eklendi.
 - **13.12.2026:** Tüm stok sürümler (`210129`, `230301`, `241120`, `260605`) `tum_surumler_uartsiz/` altında tek araçta birleştirildi; `SLAVE -> MASTER` Adım 3.5 eşitleme koruması ve güvenli `210129` desteği eklendi.
 - **11.12.2026:** USB ağ yazıcısı (`kmod-usb-printer` + `p910nd`), canlı xDSL hat değerleri, ayarları koruyan kalıcı `sysupgrade`, donanım PPE hızlandırma ve 30 sn `watchdog` kararlılık paketi yayınlandı.
 

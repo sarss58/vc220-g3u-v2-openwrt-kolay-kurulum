@@ -27,6 +27,10 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
+### 14.12.2026 (V3.6.1 — 2020 Parti `ESMT F50L1G41A` Desteği & Kurulum Tanı Kontrolleri)
+- **2020 Parti SPI-NAND Desteği (`ESMT F50L1G41A`, `0xc8:0x21`):** 2020 üretimi cihazlarda bulunan `F50L1G41A` çipinin `GigaDevice GD5F1GQ5RExxH` ile ID çakışmasına düşmesini engelleyen çekirdek tanımı, 1 bayt BBM (`SPINAND_BBM_1BYTE`) ve stok uyumlu `en75_bmt` ayrık OOB (`0, 8..10`) desteği eklendi. Mevcut 2021 parti `ESMT F50L1G41LB` (`0xc8:0x01`) cihazların çalışma yolu birebir korundu.
+- **Dinamik MTD Doğrulaması & Tanı Kaydı:** `kolay_kur_uartsiz.py` `mtdinfo` üzerinden `SLOT1_MTD`/`UBI_MTD` bitişik düzeni ile kapasiteyi doğrular ve yedek klasörüne şifre/anahtar içermeyen `cihaz_bilgi.txt` dosyası yazar.
+
 ### 14.12.2026 (V3.6 — Sıfır-Drop Asimetrik Hibrit QoS & A+ Kararlılık Güncellemesi)
 - **Asimetrik Donanım PPE + Yazılım CAKE Ayrımı (`ct reply avgpkt > 200`):** İndirme akışları donanımsal PPE + yumuşak %100 marginli `QDMA0` AQM (`0xa0c30064 / 0x04000200 / 0x00400020`) üzerinden düşük CPU (`~%18–35`) ile tam hızda akarken, yükleme akışları (yanıtta yalnızca `<200B` ACK döndüğü için) donanım çakışması yapmadan `pppoe-wan CAKE` (`diffserv3`, `overhead 34`) içinden geçer ve `QDMA1` AQM kapalı/üst tavan modunda tutularak çift kuyruk çarpışması tamamen önlenir.
 - **CDN DSCP Kaçak Düzeltmesi & `eth0/eth1` Drop Temizliği:** Harici CDN sunucularından (`443`) gelen `AF21/CS2/CS3` yanıtlarının PPE'den yanlışlıkla yasaklanması düzeltildi; `CS3` interaktif eşiği `<= 32 KB` yapılarak toplu akış başlangıçlarının öncelik şeridini doldurması engellendi. `eth0` (`fq_codel target 30ms ecn` + geniş BQL) ve `eth1` (`pfifo 512`) ayarlarıyla arka uç drop'ları sıfırlandı.
@@ -109,7 +113,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `4ed8b7e9b518bb88bc209c8d1073120467edd4b2598a0ed3b3a2c1440847d0de` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `9d778f118af7f14e00db838b61ea58b69dfc589e6b5fb35ca40514acea0dc9f2` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 - Açık kaynak OpenWrt 6.18.39 derleme yamaları, DTS, sürücüler ve tek komutlu derleme betikleri: **[https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 
