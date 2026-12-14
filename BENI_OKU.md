@@ -43,7 +43,9 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
   - SSH: `ssh root@192.168.1.1`
 - VDSL2 / PPPoE internet ayarlarınızı **Ağ → Arayüzler → WAN (`eth1.35`)** altından kullanıcı adı / şifrenizi girerek başlatabilirsiniz; canlı hat hızı, SNR ve hat değerlerini **Durum → Genel Bakış** veya **Durum → xDSL** menüsünden izleyebilirsiniz.
 - **Kablosuz Ağ (Wi-Fi):** İlk açılışta güvenlik gereği 2.4 GHz (`MT7603E`) ve 5 GHz (`MT7663`) Wi-Fi kapalı gelebilir; **Ağ → Kablosuz** menüsünden ülke kodunu (`TR`), ağ adını ve şifresini belirleyerek etkinleştirebilirsiniz (2.4G / 5G ve WAN LED'leri aktiftir).
-- **Portlar & Donanım Hızlandırma:** Donanımsal PPE (HWNAT) ve `fw4` flow offload ilk açılıştan itibaren etkindir. MT7530 4-port DSA sayesinde arka `lan1`, `lan2`, `lan3` ve `wan` portları birbirinden bağımsız olarak yönetilebilir.
+- **Portlar & Donanım Hızlandırma:** Donanımsal PPE (HWNAT) ve asimetrik `fw4` flow offload (`ct reply avgpkt > 200`) ilk açılıştan itibaren etkindir. MT7530 4-port DSA sayesinde arka `lan1`, `lan2`, `lan3` ve `wan` portları birbirinden bağımsız olarak yönetilebilir.
+- **Oyun & Hız QoS ve Tek Tık DSL/AP Modu:** **Ağ → Oyun & Hız QoS** sayfasından tek tıkla A+ Düşük Gecikme / Tam Hız moduna geçebilir, MAC tabanlı **VIP Oyun Cihazı** ve Ana Modem Wi-Fi koruması ayarlayabilirsiniz *(temiz kurulumda Tam Hız / QoS kapalı başlar)*. Cihazı kablosuz erişim noktası olarak kullanmak için **Ağ → Çalışma Modu (DSL/AP)** sayfasından tek tıkla AP moduna geçebilirsiniz.
+- **USB Ağ Yazıcısı (`p910nd`):** USB portuna bağlanan yazıcıları **Hizmetler → p910nd - Yazıcı sunucusu** üzerinden ağ paylaşımına açabilirsiniz.
 - **Gelecek Güncellemeler ve Eski OpenWrt Sürümlerinden Yükseltme (`sysupgrade`):**
   - **11.12.2026 ve sonrası sürümde olanlar:** Ayrı bir yükseltme dosyası gerekmez; doğrudan LuCI (**Sistem → Yedekle / Yazılım Güncelle → İmaj Yükle**) üzerinden `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` dosyasını seçerek ayarlarınızı kaybetmeden yükseltebilirsiniz.
   - **09.12.2026 veya 10.12.2026 ilk sürümünde olanlar (`Image metadata not present / Image check failed` hatası alanlar):** Eski sürümdeki `/lib/upgrade/platform.sh` ham imajı desteklemez (**"Zorla yükseltme" yapmayın**). Ayrıntılar [yukseltme/README.md](yukseltme/README.md) içindedir:
@@ -63,14 +65,16 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
 
 ---
 
-## Son Güncellemeler ve Düzeltmeler (11.12.2026)
+## Son Güncellemeler ve Düzeltmeler (14.12.2026 — V3.6)
 
-- **Web Arayüzünde Canlı DSL Hat Değerleri:** **Durum → Genel Bakış** ve **Durum → xDSL** sayfalarında hat durumu, indirme/yükleme hızı, ulaşılabilir hız, SNR, hat zayıflaması, gecikme ve hata sayaçlarının canlı olarak izlenmesi eklendi.
-- **Ayarları Koruyan Kalıcı Güncelleme (`sysupgrade`):** Artık sonraki OpenWrt güncellemelerinde internet (PPPoE), Wi-Fi ve sistem ayarlarınız silinmeden otomatik olarak korunur; güncelleme sırasındaki olası disk kilidi takılması giderildi.
-- **Kilitlenme ve Donma Koruması:** Uzun süreli kullanımda veya yoğun trafikte modemde yaşanabilen donmalara karşı sistem ve bellek yönetimi iyileştirildi; olası bir kilitlenmede kendini ~30 saniyede otomatik yeniden başlatarak kurtaran koruma (`watchdog`) eklendi.
-- **VDSL2 & İnternet LED İyileştirmesi:** Canlı VDSL2 bağlantısı kararlı hale getirildi; internet kesildiğinde veya modem AP modunda kullanıldığında kırmızı WAN LED'inin doğru durumda kalması sağlandı.
-- **Wi-Fi (2.4G / 5G) ve LED Düzeltmeleri:** 5 GHz Wi-Fi kapatıp açma sonrası oluşan bağlantı sorunu ve LED yanma modu düzeltildi.
-- **Ethernet ve Donanımsal Hızlandırma:** Switch kararlılığı iyileştirildi ve yüksek hızlarda düşük işlemci yükü için donanımsal ağ hızlandırma (PPE) eklendi.
+- **14.12.2026 (V3.6) — Sıfır-Drop Asimetrik Hibrit QoS, DSL/AP Modu & Kararlılık Bekçisi:**
+  - **Asimetrik Donanım PPE + Yazılım CAKE Ayrımı:** İndirmeler yumuşak %100 marginli `QDMA0` AQM (`0xa0c30064 / 0x04000200 / 0x00400020`) + donanımsal PPE ile düşük CPU'da (`~%18–35`) tam hızda akarken, yüklemeler donanımla çakışmadan `pppoe-wan CAKE` (`diffserv3`) içinden geçer (`QDMA1` AQM kapalı tutulur).
+  - **CDN DSCP, `CS3 <= 32 KB` ve `eth0/eth1` Drop Temizliği:** Harici `443` CDN yanıtlarının PPE'den yanlışlıkla yasaklanması giderildi; `eth0` (`fq_codel target 30ms ecn` + geniş BQL) ve `eth1` (`pfifo 512`) ile ara kuyruk drop'ları sıfırlandı.
+  - **Düşük CPU'lu Wi-Fi Koruması & LuCI Yönetim:** Ana modemin `5 GHz` / `2.4 GHz` Wi-Fi arayüzü için hafif `TBF + fq_codel` şaperı, **Ağ → Oyun & Hız QoS** (MAC bazlı statik IP rezervasyonlu VIP cihaz + tek tık profil), **Ağ → Çalışma Modu (DSL/AP)** ve **Durum → Genel Bakış** canlı CPU / QoS kartları ile `econet-guard` eklendi. *(V3.6 İmaj `SHA256`: `4ed8b7e9b518bb88bc209c8d1073120467edd4b2598a0ed3b3a2c1440847d0de`)*
+- **13.12.2026:** Tüm stok sürümler (`210129`, `230301`, `241120`, `260605`) `tum_surumler_uartsiz/` altında tek araçta birleştirildi; `SLAVE -> MASTER` Adım 3.5 eşitleme koruması ve güvenli `210129` desteği eklendi.
+- **11.12.2026:** USB ağ yazıcısı (`kmod-usb-printer` + `p910nd`), canlı xDSL hat değerleri, ayarları koruyan kalıcı `sysupgrade`, donanım PPE hızlandırma ve 30 sn `watchdog` kararlılık paketi yayınlandı.
+
+*(Daha eski değişiklik notları ve sürüm ayrıntıları için [README.md](README.md) dosyasına bakın.)*
 
 ---
 
