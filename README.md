@@ -27,6 +27,11 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 
 > Bundan sonraki tüm iyileştirmeler ve hata düzeltmeleri tarih sırasıyla burada paylaşılacaktır.
 
+### 14.12.2026 — Çift Yönlü Donanımsal AQM (`QDMA0/QDMA1`), Hibrit QoS, Tek Tık DSL/AP Modu & Kararlılık Güncellemesi
+- **Donanım Hızlandırmalı Hibrit QoS + Çift Yönlü Donanımsal AQM (`QDMA0` + `QDMA1` `dyncong + tail_drop`):** Tek çekirdek MIPS işlemciyi boğmadan (`~%29` CPU ile) hem indirme (`QDMA0`) hem yükleme (`QDMA1`) tarafında bufferbloat'ı ve jitter'ı düşüren donanımsal kuyruk sınırı (`08-econet-eth-qdma-aqm.patch`) ve `pppoe-wan` `CAKE` (`nowash diffserv4`) eklendi. **Ağ → Oyun & Hız QoS** sayfasından tek tıkla Oyun/Tam Hız profili ve MAC tabanlı statik IP rezervasyonlu **VIP Oyun Cihazı** seçilebilir *(temiz kurulumda varsayılan olarak "Tam Hız / QoS Kapalı" gelir; dilediğiniz zaman hattınıza göre hız girip etkinleştirebilirsiniz)*.
+- **Tek Tık DSL / AP Çalışma Modu (`Ağ → Çalışma Modu (DSL/AP)`):** Ana DSL modem ve kablolu Access Point (AP) kurulumları arasında tek tıkla geçiş, AP IP/Ağ Geçidi/DNS ayarlama desteği eklendi.
+- **Genel Bakış Canlı İzleme & Sistem Kararlılık Bekçisi (`econet-guard`):** **Durum → Genel Bakış** sayfasına canlı İşlemci (CPU / SoftIRQ) ve Oyun & Hız QoS durum kartları eklendi; arka planda bellek/OOM koruması, WebUI (uHTTPd/RPCD) ve gerçek Wi-Fi kanal/beaconing denetimi yapan `econet-guard` servisi ve `sysctl` bellek/conntrack iyileştirmeleri dahil edildi.
+
 ### 13.12.2026 (Birleşik Sürüm) — Tüm Sürümler İçin UART'sız Araç (`tum_surumler_uartsiz/`) & Eski Yöntemlerin Arşivlenmesi
 - **Tüm Stok Sürümler (`210129`, `230301`, `241120`, `260605`) Tek Araçta Birleştirildi:** Canlı testlerden geçmiş `26_uartsiz` mimarisi temel alınarak [tum_surumler_uartsiz/](tum_surumler_uartsiz/README.md) klasörü oluşturuldu ([kolay_kur_uartsiz.py](tum_surumler_uartsiz/kolay_kur_uartsiz.py)).
 - **`210129` Tam Desteği (sıfır `conf.bin` riski):** Klasik Base64 girişi, `autoEnable` içermeyen `SYS_MODE` uyumu, `EWAN_MANAGEMENT` (`enable=1`), yerel TR-069 URL (`/cgi?2`) + yerel DNS (`UDP 53`) / HTTP (`TCP 80`) yönlendirmesi eklendi; böylece `210129` kullanıcıları da arayüz/tuş kilitleme riski olmadan kurulum yapabilir.
@@ -99,7 +104,7 @@ Bu depo, **TP-Link VC220-G3u v2** modeme **UART kablosu / kasa açma / lehim olm
 ## İmaj Bütünlüğü
 
 - Dosya: `imaj/openwrt-vc220-g3u-v2-6.18.39-topluluk.bin` (`12.058.624` bayt)
-- `SHA256`: `477d4e17b3fcaf0458918c43ac4421614f88983ff13f0ed07beba00e1860826d` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
+- `SHA256`: `6817dee026d618b39661351a138a924e7349ac3864f1fc1353860cc2e7efd4f5` ([imaj/SHA256SUMS](imaj/SHA256SUMS))
 - Araç kaynak kodları ve eski sürümlerden yükseltme klasörü: [araclar/src/mtdinfo.c](araclar/src/mtdinfo.c), [araclar/src/mtdflash.c](araclar/src/mtdflash.c), [yukseltme/](yukseltme/README.md)
 - Açık kaynak OpenWrt 6.18.39 derleme yamaları, DTS, sürücüler ve tek komutlu derleme betikleri: **[https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme](https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme)**
 
