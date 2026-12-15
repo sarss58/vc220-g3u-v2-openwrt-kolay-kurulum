@@ -72,7 +72,9 @@ en75_chboot factory && reboot
 
 ---
 
-## Geliştirici ve İletişim
+## Sorumluluk Reddi ve Topluluk Katkısı
 
-- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarsmedya](https://sarsmedya.com) tarafından hazırlanmıştır.
-- **İletişim:** [info@sarsmedya.com](mailto:info@sarsmedya.com) · **Web:** [sarsmedya.com](https://sarsmedya.com)
+> [!WARNING]
+> **Sorumluluk Reddi:** Bu araç yalnızca eğitim, teknik araştırma ve kullanıcının kendi mülkiyetinde bulunan cihazlarda bireysel kullanım amacıyla *"olduğu gibi"* (AS-IS) sunulmaktadır. İnternet servis sağlayıcılarına (İSS) ait kiralık/emanet cihazlarda veya garanti kapsamındaki ürünlerde kullanılması önerilmez; cihaz arızası, garanti kaybı, veri kaybı veya sözleşmesel/hukuki tüm sorumluluk tamamen uygulayan kullanıcıya aittir.
+
+- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarss58](https://github.com/sarss58) tarafından hazırlanmıştır.

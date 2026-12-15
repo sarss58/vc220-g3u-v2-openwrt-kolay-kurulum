@@ -1765,36 +1765,164 @@ HTML_PAGE = r"""<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TP-Link VC220-G3u v2 (Tüm Sürümler) — UART'sız OpenWrt Kurulum Aracı</title>
 <style>
-  :root { color-scheme: dark; --bg:#0f172a; --card:#1e293b; --bd:#334155; --tx:#e2e8f0; --mut:#94a3b8; --ac:#22c55e; --warn:#f59e0b; --err:#ef4444; --btn:#2563eb; }
-  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--tx); }
-  .wrap { max-width:960px; margin:24px auto; padding:0 16px 40px; }
-  h1 { font-size:22px; margin:0 0 6px; }
-  .sub { color:var(--mut); font-size:14px; margin-bottom:16px; line-height:1.5; }
-  .pills { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
-  .pill { padding:4px 10px; border-radius:999px; font-size:12px; background:#0b1220; border:1px solid var(--bd); }
-  .pill.ok { border-color:var(--ac); color:#86efac; }
-  .pill.warn { border-color:var(--warn); color:#fcd34d; }
-  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:14px; }
-  .card h2 { font-size:16px; margin:0 0 10px; }
-  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0; }
-  label { font-size:13px; color:var(--mut); }
-  input, select { background:#0f172a; color:var(--tx); border:1px solid var(--bd); border-radius:8px; padding:7px 10px; font-size:13px; }
-  button { background:var(--btn); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-size:13px; font-weight:600; cursor:pointer; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
+  :root {
+    color-scheme: dark;
+    --bg:#0b1120; --surface:#111827; --card:#172033; --card2:#0f172a;
+    --bd:#293548; --tx:#f1f5f9; --mut:#94a3b8;
+    --pri:#3b82f6; --ac:#22c55e; --warn:#f59e0b; --err:#ef4444; --btn:#2563eb;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(59,130,246,.16), transparent),
+      var(--bg);
+    color:var(--tx);
+    line-height:1.55;
+    font-size:14px;
+  }
+  .wrap { max-width:960px; margin:24px auto 48px; padding:0 16px; }
+  code {
+    background:#090f1d; border:1px solid #243044; padding:1px 6px;
+    border-radius:5px; font-size:12.5px; color:#e2e8f0;
+  }
+
+  .hdr {
+    background:linear-gradient(135deg,#172554 0%,#0f172a 68%,#111827 100%);
+    border:1px solid #2d3d57;
+    border-radius:16px;
+    padding:22px 24px 18px;
+    margin-bottom:16px;
+    box-shadow:0 10px 30px rgba(0,0,0,.28);
+  }
+  .hdr-top { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .hdr h1 { font-size:21px; margin:0 0 6px; letter-spacing:-.2px; }
+  .hdr-ver {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:4px 11px; border-radius:999px; font-size:12px; font-weight:700;
+    color:#93c5fd; background:rgba(59,130,246,.14); border:1px solid rgba(59,130,246,.4);
+    white-space:nowrap;
+  }
+  .sub { color:#cbd5e1; font-size:13.5px; margin:0; line-height:1.55; }
+  .sub-mut { color:var(--mut); font-size:13px; margin:0 0 10px; line-height:1.5; }
+  .pills { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .pill {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:4px 11px; border-radius:999px; font-size:12px; font-weight:600;
+    background:rgba(15,23,42,.88); border:1px solid var(--bd); color:#cbd5e1;
+  }
+  .pill.ok { border-color:rgba(34,197,94,.45); color:#86efac; background:rgba(22,163,74,.14); }
+  .pill.warn { border-color:rgba(245,158,11,.45); color:#fde68a; background:rgba(217,119,6,.14); }
+
+  .stepper { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:16px; }
+  @media(max-width:760px){ .stepper{ grid-template-columns:repeat(2,1fr); } }
+  @media(max-width:480px){ .stepper{ grid-template-columns:1fr; } }
+  .st {
+    background:var(--card); border:1px solid var(--bd); border-radius:12px;
+    padding:10px 12px; display:flex; align-items:center; gap:10px; transition:.2s;
+  }
+  .st.active { border-color:var(--pri); background:rgba(59,130,246,.1); box-shadow:0 0 0 1px rgba(59,130,246,.18); }
+  .st.done { border-color:rgba(34,197,94,.5); background:rgba(34,197,94,.08); }
+  .st.warn { border-color:rgba(245,158,11,.55); background:rgba(245,158,11,.1); }
+  .st-num {
+    width:26px; height:26px; border-radius:999px; display:grid; place-items:center;
+    font-weight:700; font-size:12px; background:#243044; color:#cbd5e1; flex-shrink:0;
+  }
+  .st.active .st-num { background:var(--pri); color:#fff; }
+  .st.done .st-num { background:var(--ac); color:#052e16; }
+  .st.warn .st-num { background:var(--warn); color:#052e16; }
+  .st-title { font-size:12.5px; font-weight:700; }
+  .st-sub { font-size:11px; color:var(--mut); }
+
+  .card {
+    background:var(--card); border:1px solid var(--bd); border-radius:14px;
+    padding:18px 20px; margin-bottom:14px;
+    box-shadow:0 4px 18px rgba(0,0,0,.18); transition:.2s;
+  }
+  .card.active-card { border-color:var(--pri); box-shadow:0 0 0 1px rgba(59,130,246,.22), 0 6px 22px rgba(0,0,0,.25); }
+  .card.done-card { border-color:rgba(34,197,94,.42); }
+  .card-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+  .card-title { display:flex; align-items:center; gap:10px; margin:0; font-size:16px; font-weight:700; }
+  .step {
+    background:var(--pri); color:#fff; font-size:11.5px; font-weight:700;
+    padding:3px 10px; border-radius:999px; letter-spacing:.2px;
+  }
+  .step-net { background:#334155; color:#e2e8f0; }
+  .step-warn { background:#b45309; color:#fef3c7; }
+  .step-ok { background:#16a34a; color:#fff; }
+  .step-log { background:#1e293b; color:#93c5fd; border:1px solid #334155; }
+  .badge {
+    font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px;
+    border:1px solid var(--bd); color:var(--mut); background:var(--card2);
+  }
+  .badge.ok { color:#86efac; border-color:rgba(34,197,94,.5); background:rgba(34,197,94,.12); }
+  .badge.ready { color:#93c5fd; border-color:rgba(59,130,246,.5); background:rgba(59,130,246,.12); }
+  .badge.warn { color:#fde68a; border-color:rgba(245,158,11,.5); background:rgba(217,119,6,.14); }
+
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
+  .fields { display:grid; grid-template-columns:1fr 1fr 1.6fr; gap:12px; margin:10px 0 12px; }
+  @media(max-width:720px){ .fields{ grid-template-columns:1fr; } }
+  .fld label { display:block; font-size:12.5px; font-weight:600; color:#cbd5e1; margin-bottom:5px; }
+  .pw-wrap { display:flex; gap:6px; }
+  label { font-size:13px; color:#cbd5e1; }
+  input[type=text], input[type=password], input:not([type]), select {
+    background:var(--card2); color:var(--tx); border:1px solid var(--bd);
+    border-radius:9px; padding:8px 11px; font-size:13.5px; transition:.15s;
+  }
+  .fld input { width:100%; }
+  select { min-width:340px; max-width:100%; flex:1 1 320px; }
+  input:focus, select:focus { outline:none; border-color:var(--pri); box-shadow:0 0 0 2px rgba(59,130,246,.18); }
+
+  button {
+    background:var(--btn); color:#fff; border:none; border-radius:9px;
+    padding:9px 15px; font-size:13px; font-weight:600; cursor:pointer;
+    transition:.15s; display:inline-flex; align-items:center; gap:6px;
+  }
+  button:hover:not(:disabled) { filter:brightness(1.1); transform:translateY(-1px); }
+  button:active:not(:disabled) { transform:translateY(0); }
+  button:disabled { opacity:.42; cursor:not-allowed; }
   .btn-ok { background:#16a34a; }
   .btn-warn { background:#b45309; }
   .btn-sec { background:#334155; }
-  .alert { padding:10px 12px; border-radius:8px; font-size:13px; margin:8px 0; background:#0b1220; border-left:4px solid var(--btn); line-height:1.5; }
-  .alert.ok { border-color:var(--ac); color:#bbf7d0; }
-  .alert.err { border-color:var(--err); color:#fecaca; }
-  .alert.warn { border-color:var(--warn); color:#fde68a; }
-  pre { background:#020617; border:1px solid var(--bd); border-radius:8px; padding:12px; font-size:12px; max-height:250px; overflow:auto; white-space:pre-wrap; }
-  code { background:#020617; padding:2px 5px; border-radius:4px; }
-  details { margin-top:8px; font-size:13px; color:var(--mut); }
-  summary { cursor:pointer; color:#cbd5e1; }
-  .ftr { margin-top:18px; padding:14px 16px; border:1px solid var(--bd); border-radius:12px; background:#0b1220; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; font-size:12.5px; color:var(--mut); }
+  .btn-mini { padding:8px 12px; font-size:12.5px; white-space:nowrap; }
+
+  .chk-row {
+    display:inline-flex; align-items:center; gap:8px; background:var(--card2);
+    border:1px solid var(--bd); border-radius:9px; padding:8px 12px;
+    font-size:12.5px; color:#cbd5e1; cursor:pointer;
+  }
+  .chk-row input { accent-color:var(--pri); margin:0; }
+
+  .alert {
+    padding:11px 14px; border-radius:10px; font-size:13px; margin:10px 0 0;
+    background:rgba(59,130,246,.1); border-left:4px solid var(--pri);
+    color:#dbeafe; line-height:1.5;
+  }
+  .alert.ok { background:rgba(34,197,94,.12); border-color:var(--ac); color:#bbf7d0; }
+  .alert.err { background:rgba(239,68,68,.15); border-color:var(--err); color:#fecaca; }
+  .alert.warn { background:rgba(245,158,11,.12); border-color:var(--warn); color:#fde68a; }
+
+  pre {
+    background:#020617; color:#a7f3d0; border:1px solid #1e293b; border-radius:10px;
+    padding:13px; font-size:12px; line-height:1.45; max-height:270px; overflow:auto;
+    white-space:pre-wrap; word-break:break-word; margin:10px 0 0;
+  }
+  details { margin-top:10px; font-size:13px; color:var(--mut); }
+  summary { cursor:pointer; color:#cbd5e1; font-weight:600; }
+
+  .bak-wrap { margin-top:10px; display:none; background:var(--card2); border:1px solid var(--bd); border-radius:10px; padding:10px 12px; }
+  .bak-bar-bg { height:10px; background:#020617; border-radius:999px; overflow:hidden; border:1px solid #243044; }
+  .bak-bar { height:100%; width:0%; background:linear-gradient(90deg,#3b82f6,#22c55e); transition:width .35s ease; }
+
+  .ftr {
+    margin-top:18px; padding:14px 18px; border:1px solid var(--bd); border-radius:14px;
+    background:var(--card2); display:flex; flex-wrap:wrap; gap:10px 16px;
+    align-items:center; justify-content:space-between; font-size:12.5px; color:var(--mut);
+  }
   .ftr a { color:#93c5fd; text-decoration:none; font-weight:600; }
   .ftr a:hover { text-decoration:underline; color:#bfdbfe; }
   .ftr-links { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
@@ -1802,44 +1930,79 @@ HTML_PAGE = r"""<!doctype html>
 </head>
 <body>
 <div class="wrap">
-  <h1>TP-Link VC220-G3u v2 (210129 – 260605) — UART'sız OpenWrt Kurulum Aracı</h1>
-  <div class="sub">Kasa açmadan, yalnızca Ethernet kablosuyla <b>tüm stok sürümlere</b> (<code>210129</code>, <code>230301</code>, <code>241120</code>, <code>260605</code>) OpenWrt 6.18.39 kurar. Orijinal TP-Link yazılımınız silinmez; dilediğiniz zaman tek komutla geri dönebilirsiniz.</div>
+  <div class="hdr">
+    <div class="hdr-top">
+      <div>
+        <h1>TP-Link VC220-G3u v2 — UART'sız OpenWrt Kurulum Aracı</h1>
+        <p class="sub">Kasa açmadan, yalnızca Ethernet kablosuyla <b>tüm stok sürümlere</b> (<code>210129</code>, <code>230301</code>, <code>241120</code>, <code>260605</code>) OpenWrt 6.18.39 kurar. Orijinal TP-Link yazılımınız silinmez; dilediğiniz zaman tek komutla geri dönebilirsiniz.</p>
+      </div>
+      <span class="hdr-ver">V3.6.2 · Dual-Boot</span>
+    </div>
+    <div class="pills" id="pills"></div>
+  </div>
 
-  <div class="pills" id="pills"></div>
+  <div class="stepper">
+    <div class="st" id="st1"><div class="st-num">1</div><div><div class="st-title">Modemi Hazırla</div><div class="st-sub" id="st1_sub">ETH Modu (LAN1)</div></div></div>
+    <div class="st" id="st2"><div class="st-num">2</div><div><div class="st-title">4/WAN Erişimi</div><div class="st-sub" id="st2_sub">TR-069 &amp; mtdinfo</div></div></div>
+    <div class="st" id="st3"><div class="st-num">3</div><div><div class="st-title">Tam Yedekleme</div><div class="st-sub" id="st3_sub">mtd0..5 / Slot 0</div></div></div>
+    <div class="st" id="st4"><div class="st-num">4</div><div><div class="st-title">OpenWrt Kurulumu</div><div class="st-sub" id="st4_sub">Slot 1 (Dual-Boot)</div></div></div>
+  </div>
+
   <div id="admin_box"></div>
   <div id="banner"></div>
 
   <div class="card">
-    <h2>Ağ Bağlantısı Seçimi</h2>
-    <div class="row">
-      <label>Modeme Kablo ile Bağlı Ethernet Kartı:<br>
-        <select id="iface" style="min-width:360px"></select>
-      </label>
+    <div class="card-head">
+      <h2 class="card-title"><span class="step step-net">Ağ</span> Bağlantısı Seçimi</h2>
+      <span class="badge" id="badge_net">Ethernet</span>
+    </div>
+    <p class="sub-mut" style="margin-bottom:6px">Modeme kablo ile bağlı Ethernet kartını seçin:</p>
+    <div class="row" style="margin-top:4px">
+      <select id="iface" aria-label="Modeme Kablo ile Bağlı Ethernet Kartı"></select>
       <button class="btn-sec" onclick="loadAdapters()">Listeyi Yenile</button>
       <button id="btn_restore" class="btn-sec" onclick="post('/api/restore_net', {iface:val('iface')})">Ağ Ayarlarını Normale Döndür</button>
     </div>
-    <div class="sub" style="margin:6px 0"><b>Ağ Ayarlarını Normale Döndür nedir?</b> Normal kurulumda buna basmanız gerekmez; işlem bitince geçici ayarlar otomatik kapatılır. Yalnızca işlemi yarıda bırakırsanız veya Ethernet kartınız geçici <code>10.99.99.1</code> adresinde kalırsa normal otomatik IP'ye (DHCP) dönmek için kullanılır.</div>
+    <p class="sub-mut" style="margin:6px 0 0"><b>Ağ Ayarlarını Normale Döndür nedir?</b> Normal kurulumda buna basmanız gerekmez; işlem bitince geçici ayarlar otomatik kapatılır. Yalnızca işlemi yarıda bırakırsanız veya Ethernet kartınız geçici <code>10.99.99.1</code> adresinde kalırsa normal otomatik IP'ye (DHCP) dönmek için kullanılır.</p>
     <div class="alert warn">Bilgisayarınızda başka bir internet bağlantısı (örneğin Wi-Fi veya ikinci bir ağ kartı) varsa onu seçmeyin; yalnızca OpenWrt kuracağınız modeme kabloyla bağlı olan kartı seçin.</div>
   </div>
 
-  <div class="card">
-    <h2>Adım 1 — Modemi Hazırlama (Kablo LAN1'deyken)</h2>
-    <div class="sub" style="margin-bottom:8px">Tarayıcıdan modeminizin ayar sayfasına (örneğin <code>http://192.168.1.1</code>) giriş yaparken kullandığınız <b>mevcut IP adresini, kullanıcı adını ve gerçek giriş şifresini</b> yazıp butona basın. Araç modemin 4/WAN portunu aktif hale getirip (~45 sn) yeniden başlatır.</div>
-    <div class="row">
-      <label>Modem Arayüzü IP:<br><input id="modem_ip" value="192.168.1.1" size="14" title="Değiştirmediyseniz 192.168.1.1 olarak bırakın"></label>
-      <label>Arayüz Kullanıcı Adı:<br><input id="web_user" value="admin" size="12"></label>
-      <label>Mevcut Arayüz Şifreniz:<br><input id="web_pass" type="password" value="" placeholder="Modem giriş şifrenizi yazın" size="22"></label>
-      <button type="button" class="btn-sec" style="margin-top:16px" onclick="togglePass()">Göster</button>
-      <button id="btn1_chk" style="margin-top:16px" onclick="checkStep1()">Mevcut Durumu Kontrol Et</button>
-      <button id="btn1" class="btn-warn" style="margin-top:16px" onclick="step1()" disabled>1. Modemi Hazırla &amp; Yeniden Başlat</button>
+  <div class="card" id="card1">
+    <div class="card-head">
+      <h2 class="card-title"><span class="step">Adım 1</span> Modemi Hazırlama (Kablo LAN1'deyken)</h2>
+      <span class="badge" id="badge1">Bekliyor</span>
     </div>
-    <div id="step1_status" class="alert" style="margin-top:8px"><b>Önemli:</b> Buraya modemin arkasındaki Wi-Fi şifresini değil, <code>http://192.168.1.1</code> arayüzüne girerken kullandığınız <b>mevcut gerçek şifreyi</b> yazın ve önce <b>Mevcut Durumu Kontrol Et</b> butonuna basın (hazır değilse hazırlama butonu aktif olur).</div>
+    <p class="sub-mut">Tarayıcıdan modeminizin ayar sayfasına (örneğin <code>http://192.168.1.1</code>) giriş yaparken kullandığınız <b>mevcut IP adresini, kullanıcı adını ve gerçek giriş şifresini</b> yazıp kontrol edin. Hazır değilse araç 4/WAN portunu aktif hale getirip (~45 sn) yeniden başlatır.</p>
+    <div class="fields">
+      <div class="fld">
+        <label for="modem_ip">Modem Arayüzü IP</label>
+        <input id="modem_ip" value="192.168.1.1" title="Değiştirmediyseniz 192.168.1.1 olarak bırakın">
+      </div>
+      <div class="fld">
+        <label for="web_user">Arayüz Kullanıcı Adı</label>
+        <input id="web_user" value="admin">
+      </div>
+      <div class="fld">
+        <label for="web_pass">Mevcut Arayüz Şifreniz</label>
+        <div class="pw-wrap">
+          <input id="web_pass" type="password" value="" placeholder="Modem giriş şifrenizi yazın">
+          <button type="button" class="btn-sec btn-mini" onclick="togglePass()">Göster</button>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <button id="btn1_chk" onclick="checkStep1()">Mevcut Durumu Kontrol Et</button>
+      <button id="btn1" class="btn-warn" onclick="step1()" disabled>1. Modemi Hazırla &amp; Yeniden Başlat</button>
+    </div>
+    <div id="step1_status" class="alert"><b>Önemli:</b> Buraya modemin arkasındaki Wi-Fi şifresini değil, <code>http://192.168.1.1</code> arayüzüne girerken kullandığınız <b>mevcut gerçek şifreyi</b> yazın ve önce <b>Mevcut Durumu Kontrol Et</b> butonuna basın (hazır değilse hazırlama butonu aktif olur).</div>
   </div>
 
-  <div class="card">
-    <h2>Adım 2 — Kabloyu 4/WAN Portuna Taşıyıp Erişim Açma</h2>
-    <div class="alert">Modem yeniden açılınca kabloyu modemin arkasındaki <b>LAN1</b> portundan çıkarıp <b>4/WAN</b> portuna takın. Ardından butona basın; hiçbir komut yazmanıza gerek kalmadan geçici ağ/güvenlik duvarı izni otomatik ayarlanır ve işlem bitiminde otomatik kapatılır.</div>
-    <div class="row">
+  <div class="card" id="card2">
+    <div class="card-head">
+      <h2 class="card-title"><span class="step">Adım 2</span> Kabloyu 4/WAN Portuna Taşıyıp Erişim Açma</h2>
+      <span class="badge" id="badge2">Bekliyor</span>
+    </div>
+    <div class="alert" style="margin-top:0">Modem yeniden açılınca kabloyu modemin arkasındaki <b>LAN1</b> portundan çıkarıp <b>4/WAN</b> portuna takın. Ardından butona basın; hiçbir komut yazmanıza gerek kalmadan geçici ağ/güvenlik duvarı izni otomatik ayarlanır ve işlem bitiminde otomatik kapatılır.</div>
+    <div class="row" style="margin-bottom:0">
       <button id="btn2" onclick="step2()">2. Kabloyu 4/WAN'a Taktım, Erişimi Aç</button>
     </div>
     <details id="manual_cmd_det" style="display:none">
@@ -1849,46 +2012,60 @@ HTML_PAGE = r"""<!doctype html>
     <pre id="mtdinfo_box" style="display:none"></pre>
   </div>
 
-  <div class="card">
-    <h2>Adım 3 — Orijinal Modem Yedeğini Bilgisayara Kaydetme</h2>
-    <div class="sub" style="margin-bottom:8px">Devam etmeden önce modeminizin yedeğini bilgisayarınıza alın (<code>MASTER</code> yuvada <code>mtd0..5</code> ~35.5 MB; <code>SLAVE</code> yuvada ek olarak <code>mtd7..8</code>). Bu yedeği başkalarıyla paylaşmayın.</div>
-    <div class="row">
-      <button id="btn3" onclick="post('/api/step3', {})">3. Yedeği Bilgisayara Kaydet</button>
-      <label><input type="checkbox" id="skip_bak"> Zaten tam yedeğim var (yalnızca MASTER yuvada atla)</label>
+  <div class="card" id="card3">
+    <div class="card-head">
+      <h2 class="card-title"><span class="step">Adım 3</span> Orijinal Modem Yedeğini Bilgisayara Kaydetme</h2>
+      <span class="badge" id="badge3">Bekliyor</span>
     </div>
-    <div id="bak_info" class="sub"></div>
+    <p class="sub-mut">Devam etmeden önce modeminizin yedeğini bilgisayarınıza alın (<code>MASTER</code> yuvada <code>mtd0..5</code> ~35.5 MB; <code>SLAVE</code> yuvada ek olarak <code>mtd7..8</code>). Bu yedeği başkalarıyla paylaşmayın.</p>
+    <div class="row" style="margin-bottom:0">
+      <button id="btn3" onclick="post('/api/step3', {})">3. Yedeği Bilgisayara Kaydet</button>
+      <label class="chk-row"><input type="checkbox" id="skip_bak"> Zaten tam yedeğim var (yalnızca MASTER yuvada atla)</label>
+    </div>
+    <div class="bak-wrap" id="bak_wrap">
+      <div class="bak-bar-bg"><div class="bak-bar" id="bak_bar"></div></div>
+    </div>
+    <div id="bak_info" class="sub-mut" style="margin-top:8px;margin-bottom:0"></div>
   </div>
 
   <div class="card" id="card_step3b" style="display:none; border-color:var(--warn)">
-    <h2>Adım 3.5 — Slot 0 Eşitleme ve Güvenli MASTER Geçişi (SLAVE Modu Algılandı)</h2>
-    <div id="step3b_info" class="alert warn">Modeminiz şu an <b>2. yuvadan (SLAVE / Slot 1)</b> çalışıyor. Doğrudan kurulum eski ve uyumsuz bir <code>Slot 0</code>'a düşmeye yol açabilir. Bu adım önce aldığınız <code>Slot 1 (mtd7+mtd8)</code> yedeğini doğrulayarak <code>Slot 0 (mtd4+mtd5)</code> üzerine kopyalar, başlangıç yuvasını <b>MASTER (0)</b> yapar ve modemi yeniden başlatır. <b>Kabloyu 4/WAN portundan çıkarmayın!</b></div>
-    <div class="row">
+    <div class="card-head">
+      <h2 class="card-title"><span class="step step-warn">Adım 3.5</span> Slot 0 Eşitleme ve Güvenli MASTER Geçişi (SLAVE Modu)</h2>
+      <span class="badge warn" id="badge3b">Gerekli</span>
+    </div>
+    <div id="step3b_info" class="alert warn" style="margin-top:0">Modeminiz şu an <b>2. yuvadan (SLAVE / Slot 1)</b> çalışıyor. Doğrudan kurulum eski ve uyumsuz bir <code>Slot 0</code>'a düşmeye yol açabilir. Bu adım önce aldığınız <code>Slot 1 (mtd7+mtd8)</code> yedeğini doğrulayarak <code>Slot 0 (mtd4+mtd5)</code> üzerine kopyalar, başlangıç yuvasını <b>MASTER (0)</b> yapar ve modemi yeniden başlatır. <b>Kabloyu 4/WAN portundan çıkarmayın!</b></div>
+    <div class="row" style="margin-bottom:0">
       <button id="btn3b" class="btn-warn" onclick="step3b()">3.5. Slot 0'ı Eşitle ve MASTER Yuvaya Geç</button>
     </div>
   </div>
 
-  <div class="card">
-    <h2>Adım 4 — OpenWrt 6.18.39 Kurulumu ve Bitiriş</h2>
-    <div class="sub" style="margin-bottom:8px">Modem <b>MASTER (Slot 0)</b> konumundayken OpenWrt ikinci yuvaya (<code>Slot 1</code>) kurulur. Kurulum tamamlandığında araç bilgisayarınızın ağ ve güvenlik duvarı ayarlarını otomatik olarak eski haline döndürür; sizden yalnızca kabloyu tekrar <b>LAN1</b> portuna takmanız istenir.</div>
-    <div class="row">
+  <div class="card" id="card4">
+    <div class="card-head">
+      <h2 class="card-title"><span class="step step-ok">Adım 4</span> OpenWrt 6.18.39 Kurulumu ve Bitiriş</h2>
+      <span class="badge" id="badge4">Bekliyor</span>
+    </div>
+    <p class="sub-mut">Modem <b>MASTER (Slot 0)</b> konumundayken OpenWrt ikinci yuvaya (<code>Slot 1</code>) kurulur. Kurulum tamamlandığında araç bilgisayarınızın ağ ve güvenlik duvarı ayarlarını otomatik olarak eski haline döndürür; sizden yalnızca kabloyu tekrar <b>LAN1</b> portuna takmanız istenir.</p>
+    <div class="row" style="margin-bottom:0">
       <button id="btn4" class="btn-ok" onclick="step4()">4. OpenWrt Kur &amp; Başlat</button>
     </div>
   </div>
 
   <div class="card">
-    <h2>İşlem Günlüğü</h2>
+    <div class="card-head">
+      <h2 class="card-title"><span class="step step-log">Günlük</span> İşlem Çıktısı</h2>
+      <span class="badge" id="badge_log">Canlı</span>
+    </div>
     <pre id="logs"></pre>
   </div>
 
   <footer class="ftr">
-    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://sarsmedya.com" target="_blank" rel="noopener noreferrer">@sarsmedya</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
+    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://github.com/sarss58" target="_blank" rel="noopener noreferrer">@sarss58</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
     <div class="ftr-links">
       <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum" target="_blank" rel="noopener noreferrer">GitHub: Kolay Kurulum</a>
       <span>·</span>
       <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme" target="_blank" rel="noopener noreferrer">Açık Kaynak Derleme</a>
-      <span>·</span>
-      <a href="mailto:info@sarsmedya.com">Destek</a>
     </div>
+    <div style="flex-basis:100%;font-size:11.5px;line-height:1.45;border-top:1px solid rgba(148,163,184,.18);padding-top:8px;"><b>Sorumluluk Reddi:</b> Bu araç yalnızca eğitim, araştırma ve kullanıcının kendi mülkiyetinde bulunan cihazlarda bireysel kullanım amacıyla "olduğu gibi" (AS-IS) sunulmaktadır. İnternet servis sağlayıcılarına (İSS) ait kiralık/emanet cihazlarda veya garanti kapsamındaki ürünlerde kullanılması önerilmez; donanım arızası, garanti kaybı, veri kaybı veya sözleşmesel/hukuki tüm sorumluluk tamamen kullanıcıya aittir.</div>
   </footer>
 </div>
 
@@ -1958,6 +2135,26 @@ function step1() {
 function step2() { post('/api/step2', {iface: val('iface')}); }
 function step3b() { post('/api/step3b', {}); }
 function step4() { post('/api/step4', {skip_backup: document.getElementById('skip_bak').checked}); }
+
+function setStepUI(num, state, subText, badgeText) {
+  const st = document.getElementById('st' + num);
+  const sub = document.getElementById('st' + num + '_sub');
+  const card = document.getElementById('card' + num);
+  const badge = document.getElementById('badge' + num);
+  if (st) {
+    st.className = 'st' + (state ? ' ' + state : '');
+    const n = st.querySelector('.st-num');
+    if (n) n.textContent = (state === 'done') ? '✓' : String(num);
+  }
+  if (sub && subText) sub.textContent = subText;
+  if (card) {
+    card.className = 'card' + (state === 'active' ? ' active-card' : state === 'done' ? ' done-card' : '');
+  }
+  if (badge && badgeText) {
+    badge.textContent = badgeText;
+    badge.className = 'badge' + (state === 'done' ? ' ok' : state === 'active' ? ' ready' : state === 'warn' ? ' warn' : '');
+  }
+}
 
 async function refresh() {
   const r = await fetch('/api/state');
@@ -2031,6 +2228,11 @@ async function refresh() {
   document.getElementById('btn3').disabled = busy || !s.shell_ready;
   const br = document.getElementById('btn_restore');
   if (br) br.className = s.net_applied ? 'btn-warn' : 'btn-sec';
+  const bnet = document.getElementById('badge_net');
+  if (bnet) {
+    bnet.textContent = s.net_applied ? 'Geçici: 10.99.99.1' : 'Normal (DHCP)';
+    bnet.className = 'badge' + (s.net_applied ? ' warn' : ' ok');
+  }
   const skipEl = document.getElementById('skip_bak');
   if (skipEl) {
     if (isSlave) skipEl.checked = false;
@@ -2040,11 +2242,57 @@ async function refresh() {
   const isMaster = (s.boot_slot === 'MASTER');
   document.getElementById('btn4').disabled = busy || !s.dualboot_ok || !isMaster || (!s.backup_done && !skip);
 
+  setStepUI(1,
+    s.eth_mode_ready ? 'done' : (s.active_job === 'wait_eth_reboot' ? 'warn' : 'active'),
+    s.eth_mode_ready ? 'ETH Modu Hazır' : (s.active_job === 'wait_eth_reboot' ? 'Yeniden başlatılıyor...' : 'ETH Modu (LAN1)'),
+    s.eth_mode_ready ? 'Hazır' : (s.active_job === 'wait_eth_reboot' ? 'Bekleniyor' : 'Başlangıç')
+  );
+  setStepUI(2,
+    s.shell_ready ? 'done' : (s.eth_mode_ready ? 'active' : ''),
+    s.shell_ready ? (s.boot_slot ? `Erişim Açık (${s.boot_slot})` : 'Erişim Açık') : 'TR-069 & mtdinfo',
+    s.shell_ready ? 'Açık' : (s.eth_mode_ready ? 'Sıradaki Adım' : 'Bekliyor')
+  );
+  setStepUI(3,
+    s.backup_done ? 'done' : (s.shell_ready ? (isSlave ? 'warn' : 'active') : ''),
+    s.backup_done ? 'Tamamlandı' : (isSlave ? 'SLAVE Yedeği Gerekli' : 'mtd0..5 / Slot 0'),
+    s.backup_done ? 'Kaydedildi' : (s.shell_ready ? 'Hazır' : 'Bekliyor')
+  );
+  setStepUI(4,
+    s.openwrt_ready ? 'done' : ((s.dualboot_ok && isMaster && (s.backup_done || skip)) ? 'active' : ''),
+    s.openwrt_ready ? 'Kurulum Tamamlandı!' : (s.active_job === 'wait_openwrt' ? 'LAN1 bekleniyor...' : 'Slot 1 (Dual-Boot)'),
+    s.openwrt_ready ? 'Tamamlandı' : ((s.dualboot_ok && isMaster && (s.backup_done || skip)) ? 'Kuruluma Hazır' : 'Bekliyor')
+  );
+  const b3b = document.getElementById('badge3b');
+  if (b3b) {
+    if (s.slot0_clone_done && isMaster) { b3b.textContent = 'MASTER Hazır'; b3b.className = 'badge ok'; }
+    else if (s.active_job === 'clone_slot0') { b3b.textContent = 'Eşitleniyor...'; b3b.className = 'badge warn'; }
+    else { b3b.textContent = 'Gerekli'; b3b.className = 'badge warn'; }
+  }
+
   const mb = document.getElementById('mtdinfo_box');
   if (s.mtdinfo_out) { mb.style.display = 'block'; mb.textContent = s.mtdinfo_out; }
 
   const p = Object.entries(s.backup_progress || {}).map(([k,v]) => `${k}: ${(v/1048576).toFixed(2)} MB`).join(' | ');
+  const bakDoneBytes = Object.values(s.backup_progress || {}).reduce((a,b) => a + (Number(b)||0), 0);
+  const bakWrap = document.getElementById('bak_wrap');
+  const bakBar = document.getElementById('bak_bar');
+  if (bakWrap && bakBar) {
+    if (s.backup_done || bakDoneBytes > 0) {
+      bakWrap.style.display = 'block';
+      const targetBytes = isSlave ? 39321600 : 37224448;
+      const pct = s.backup_done ? 100 : Math.min(99, Math.round((bakDoneBytes / targetBytes) * 100));
+      bakBar.style.width = pct + '%';
+    } else {
+      bakWrap.style.display = 'none';
+    }
+  }
   document.getElementById('bak_info').textContent = s.backup_dir ? `${s.backup_dir} (${p || 'hazırlanıyor...'})` : '';
+
+  const blog = document.getElementById('badge_log');
+  if (blog) {
+    blog.textContent = busy ? `Çalışıyor: ${s.active_job}` : 'Canlı';
+    blog.className = 'badge' + (busy ? ' ready' : '');
+  }
 
   const lb = document.getElementById('logs');
   lb.textContent = (s.logs || []).join('\n');

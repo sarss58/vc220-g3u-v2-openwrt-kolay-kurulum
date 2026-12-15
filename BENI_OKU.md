@@ -100,7 +100,10 @@ Ayrıntılı adım adım anlatım için [`tum_surumler_uartsiz/README.md`](tum_s
 
 ---
 
-## Geliştirici ve İletişim
+## Sorumluluk Reddi ve Topluluk Katkısı
 
-- [Techolay Topluluğu](https://techolay.net/sosyal/) adına [@sarsmedya](https://sarsmedya.com) tarafından hazırlanmıştır.
-- **İletişim:** [info@sarsmedya.com](mailto:info@sarsmedya.com) · **Web:** [sarsmedya.com](https://sarsmedya.com)
+> [!WARNING]
+> **Sorumluluk Reddi:** Bu depo ve içindeki araçlar/imajlar yalnızca eğitim, teknik araştırma ve kullanıcının kendi mülkiyetinde bulunan cihazlarda bireysel kullanım amacıyla *"olduğu gibi"* (AS-IS), hiçbir açık veya zımni garanti verilmeksizin sunulmaktadır. İnternet servis sağlayıcılarına (İSS) ait kiralık/emanet cihazlarda veya üretici garantisi altındaki ürünlerde üçüncü parti yazılım yüklenmesi önerilmez; cihaz arızası (brick), garanti dışı kalma, veri kaybı veya sözleşmesel/hukuki her türlü sonuçtan doğacak tüm sorumluluk tamamen uygulayan kullanıcıya aittir.
+
+- [Techolay Topluluğu](https://techolay.net/sosyal/) adına açık kaynak topluluk çalışması olarak [@sarss58](https://github.com/sarss58) tarafından hazırlanmıştır.
+- Hata bildirimleri ve teknik geri bildirimler için GitHub **Issues** sekmesini kullanabilirsiniz.

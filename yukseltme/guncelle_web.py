@@ -933,14 +933,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
   </div>
 
   <footer class="ftr">
-    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://sarsmedya.com" target="_blank" rel="noopener noreferrer">@sarsmedya</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
+    <div><a href="https://techolay.net/sosyal/" target="_blank" rel="noopener noreferrer">Techolay Topluluğu</a> adına <a href="https://github.com/sarss58" target="_blank" rel="noopener noreferrer">@sarss58</a> tarafından hazırlanmıştır · TP-Link VC220-G3u v2 OpenWrt 6.18.39 (V3.6.2)</div>
     <div class="ftr-links">
       <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-kolay-kurulum" target="_blank" rel="noopener noreferrer">GitHub: Kolay Kurulum</a>
       <span>·</span>
       <a href="https://github.com/sarss58/vc220-g3u-v2-openwrt-acik-kaynak-derleme" target="_blank" rel="noopener noreferrer">Açık Kaynak Derleme</a>
-      <span>·</span>
-      <a href="mailto:info@sarsmedya.com">Destek</a>
     </div>
+    <div style="flex-basis:100%;font-size:11.5px;line-height:1.45;border-top:1px solid rgba(148,163,184,.18);padding-top:8px;"><b>Sorumluluk Reddi:</b> Bu araç yalnızca eğitim, araştırma ve kullanıcının kendi mülkiyetinde bulunan cihazlarda bireysel kullanım amacıyla "olduğu gibi" (AS-IS) sunulmaktadır. İnternet servis sağlayıcılarına (İSS) ait kiralık/emanet cihazlarda veya garanti kapsamındaki ürünlerde kullanılması önerilmez; donanım arızası, garanti kaybı, veri kaybı veya sözleşmesel/hukuki tüm sorumluluk tamamen kullanıcıya aittir.</div>
   </footer>
 </div>
 
